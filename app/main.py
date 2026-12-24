@@ -11,11 +11,19 @@ from .routes import router
 
 
 logger = configure_logging()
-app = FastAPI(title="TenderAI")
+app = FastAPI(title="TextAnalyzerWithAI")
 base_dir = Path(__file__).parent
 templates = Jinja2Templates(directory=base_dir / "templates")
 app.mount("/static", StaticFiles(directory=base_dir / "static"), name="static")
 app.include_router(router)
+
+
+@app.middleware("http")
+async def disable_sso_response_caching(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.rstrip("/") == "/sso/consume":
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.get("/", response_class=HTMLResponse)

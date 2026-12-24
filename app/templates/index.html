@@ -3,26 +3,38 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Tender AI</title>
-    <link rel="stylesheet" href="/static/style.css">
+    <title>TextAnalyzerWithAI</title>
+    <meta name="theme-color" content="#08111f">
+    <link rel="stylesheet" href="/static/style.css?v=11">
 </head>
 
 <body>
+    <div class="ambient ambient-one"></div>
+    <div class="ambient ambient-two"></div>
 
-    <div class="container">
-
-        <header>
-            <h1>🤖 Tender AI</h1>
-            <p>Analizuj dokumenty przetargowe za pomocą AI</p>
-            <button id="logoutButton" class="secondary hidden" onclick="logout()">
+    <div class="app-shell">
+        <header class="topbar">
+            <div class="brand">
+                <span class="brand-mark" aria-hidden="true">
+                    <span></span><span></span><span></span>
+                </span>
+                <div>
+                    <strong>TextAnalyzer</strong>
+                    <span>AI workspace</span>
+                </div>
+            </div>
+            <button id="logoutButton" class="logout-button hidden" onclick="logout()">
                 Wyloguj
             </button>
         </header>
 
         <main>
-
             <section id="loginCard" class="card login-card">
-                <h2>Logowanie</h2>
+                <div class="login-heading">
+                    <span class="eyebrow">Bezpieczny dostęp</span>
+                    <h1>Witaj ponownie</h1>
+                    <p>Zaloguj się, aby rozpocząć analizę dokumentów i nagrań.</p>
+                </div>
                 <form id="loginForm" onsubmit="login(event)">
                     <label for="username">Login</label>
                     <input id="username" name="username" type="text" required autocomplete="username">
@@ -30,30 +42,40 @@
                     <label for="password">Hasło</label>
                     <input id="password" name="password" type="password" required autocomplete="current-password">
 
-                    <button type="submit">Zaloguj</button>
+                    <button id="loginButton" type="submit" class="primary-button">Zaloguj się</button>
                     <p id="loginError" class="error"></p>
                 </form>
             </section>
 
             <section id="analyzerCard" class="card hidden">
-
-                <h2>📄 Dokument przetargowy</h2>
-
-                <p class="description">
-                    Wybierz sposób wczytania dokumentu i wpisz pytania, na które ma odpowiedzieć AI.
-                </p>
+                <div class="card-heading">
+                    <div>
+                        <span class="eyebrow">Workspace AI</span>
+                        <h1>Analizuj materiał</h1>
+                    </div>
+                    <span class="status-pill"><span></span>Gotowy</span>
+                </div>
 
                 <div id="analysisForm">
                     <fieldset class="source-options">
-                    <legend>Źródło dokumentu</legend>
-                    <label>
-                        <input type="radio" name="sourceMode" value="text" checked>
-                        Wklej tekst
-                    </label>
-                    <label>
-                        <input type="radio" name="sourceMode" value="file">
-                        Załącz plik PDF
-                    </label>
+                        <legend>Źródło dokumentu</legend>
+                        <div class="source-grid">
+                            <label class="source-option">
+                                <input type="radio" name="sourceMode" value="text" checked>
+                                <span class="source-icon">T</span>
+                                <span><strong>Wklej tekst</strong><small>Treść bezpośrednio</small></span>
+                            </label>
+                            <label class="source-option">
+                                <input type="radio" name="sourceMode" value="file">
+                                <span class="source-icon">PDF</span>
+                                <span><strong>Załącz plik</strong><small>Dokument PDF</small></span>
+                            </label>
+                            <label class="source-option">
+                                <input type="radio" name="sourceMode" value="media">
+                                <span class="source-icon">▶</span>
+                                <span><strong>Nagranie</strong><small>MP4, MP3 lub YouTube</small></span>
+                            </label>
+                        </div>
                     </fieldset>
 
                     <div id="textSource">
@@ -69,37 +91,101 @@
                         <input id="documentFile" name="file" type="file" accept="application/pdf,.pdf">
                     </div>
 
-                    <label for="questions">Pytania</label>
-                    <textarea
-                        id="questions"
-                        name="questions"
-                        placeholder="Wpisz jedno pytanie w każdej linii..."
-                        required
-                    ></textarea>
+                    <div id="analysisOptions">
+                        <label for="questions">Pytania</label>
+                        <textarea
+                            id="questions"
+                            name="questions"
+                            placeholder="Wpisz jedno pytanie w każdej linii..."
+                            required
+                        ></textarea>
 
-                    <p id="analyzeError" class="error"></p>
+                        <p id="analyzeError" class="error"></p>
 
-                    <button id="analyzeButton" onclick="analyzeDocument()">
-                        🔍 Analizuj dokument
-                    </button>
+                        <div class="action-buttons">
+                            <button id="analyzeButton" type="button" onclick="analyzeDocument()">
+                                    <span>Analizuj dokument</span>
+                                    <span class="button-arrow">→</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="mediaSource" class="hidden">
+                        <p class="description">
+                            Wybierz plik MP4/MP3 albo wklej link YouTube. Możesz podać tylko jedno źródło.
+                        </p>
+                        <label for="mediaFile">Plik MP4 lub MP3 (maks. 500 MB)</label>
+                        <input
+                            id="mediaFile"
+                            class="file-input"
+                            name="media_file"
+                            type="file"
+                            accept=".mp4,.mp3,video/mp4,audio/mpeg"
+                        >
+
+                        <label for="youtubeUrl">Link do filmu YouTube</label>
+                        <input
+                            id="youtubeUrl"
+                            name="youtube_url"
+                            type="url"
+                            placeholder="https://www.youtube.com/watch?v=..."
+                        >
+
+                        <p id="transcriptionError" class="error"></p>
+                        <button id="transcribeButton" type="button" onclick="transcribeMedia()">
+                            <span>Transkrybuj nagranie</span>
+                            <span class="button-arrow">→</span>
+                        </button>
+                        <p id="transcriptionStatus" class="analysis-status hidden" aria-live="polite"></p>
+                    </div>
                 </div>
 
                 <p id="analysisStatus" class="analysis-status hidden" aria-live="polite"></p>
-
             </section>
 
             <section id="result" class="card result hidden">
-                <h2>📊 Wynik analizy</h2>
-
+                <div class="result-heading">
+                    <div>
+                        <span class="eyebrow">Raport AI</span>
+                        <h2>Wynik analizy</h2>
+                    </div>
+                    <span class="result-count" id="resultCount"></span>
+                </div>
+                <div id="loadingView" class="loading-view hidden" aria-live="polite">
+                    <div class="ai-loader" aria-hidden="true">
+                        <div class="loader-orbit orbit-one"></div>
+                        <div class="loader-orbit orbit-two"></div>
+                        <div class="loader-core">
+                            <span></span>
+                        </div>
+                    </div>
+                    <div class="loading-copy">
+                        <span class="loading-kicker">AI ANALYSIS</span>
+                        <h3 id="loadingTitle">Analizuję dokument</h3>
+                        <p id="loadingMessage">Łączę fakty z treści i przygotowuję odpowiedzi.</p>
+                    </div>
+                    <div class="loading-steps">
+                        <div class="loading-step active" data-step="0"><span>01</span><div><strong>Wczytywanie</strong><small>Przygotowanie materiału</small></div></div>
+                        <div class="loading-step" data-step="1"><span>02</span><div><strong>Analiza</strong><small>Wyszukiwanie informacji</small></div></div>
+                        <div class="loading-step" data-step="2"><span>03</span><div><strong>Synteza</strong><small>Generowanie odpowiedzi</small></div></div>
+                    </div>
+                </div>
                 <div id="resultText" aria-live="polite"></div>
+                <div class="action-buttons">
+                    <button
+                        id="newAnalysisButton"
+                        class="secondary hidden"
+                        type="button"
+                        onclick="startNewAnalysis()"
+                    >
+                        Zadaj inne pytania
+                    </button>
+                </div>
 
             </section>
-
         </main>
-
     </div>
-
-    <script src="/static/app.js?v=3"></script>
+    <script src="/static/app.js?v=11"></script>
 
 </body>
 </html>

@@ -2,7 +2,7 @@ import logging
 import os
 
 
-LOGGER_NAME = "tenderai"
+LOGGER_NAME = "textanalyzerwithai"
 
 
 def configure_logging() -> logging.Logger:

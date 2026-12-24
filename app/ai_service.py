@@ -7,7 +7,7 @@ from groq import APIStatusError, Groq
 from .config import AI_MODEL, GROQ_API_KEY
 
 
-logger = logging.getLogger("tenderai.ai")
+logger = logging.getLogger("textanalyzerwithai.ai")
 client = Groq(api_key=GROQ_API_KEY)
 
 

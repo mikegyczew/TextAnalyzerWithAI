@@ -7,6 +7,11 @@ load_dotenv()
 
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 AI_MODEL = os.getenv("AI_MODEL", "openai/gpt-oss-120b")
+TRANSCRIPTION_MODEL = os.getenv(
+    "TRANSCRIPTION_MODEL",
+    "whisper-large-v3",
+)
+TRANSCRIPTION_LANGUAGE = os.getenv("TRANSCRIPTION_LANGUAGE", "pl").strip() or "pl"
 CHUNK_WORDS = 500
 TOP_CHUNKS_PER_QUESTION = 3
 MAX_CONTEXT_CHARACTERS = 18000

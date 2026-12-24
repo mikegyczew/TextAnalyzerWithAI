@@ -1,7 +1,7 @@
 services:
   api:
     build: .
-    container_name: tenderai-api
+    container_name: textanalyzerwithai-api
     expose:
       - "8000"
     env_file:
@@ -10,7 +10,7 @@ services:
 
   nginx:
     image: nginx:alpine
-    container_name: tenderai-nginx
+    container_name: textanalyzerwithai-nginx
     ports:
       - "80:80"
     volumes:

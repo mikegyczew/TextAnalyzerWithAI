@@ -1,0 +1,205 @@
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+
+os.environ["GROQ_API_KEY"] = "test-key"
+os.environ["AUTH_USERNAME"] = "TestUser"
+os.environ["AUTH_PASSWORD"] = "test-only-account-password"
+os.environ["AUTH_SECRET"] = "test-only-session-signing-key-not-a-real-secret"
+
+from app.auth import COOKIE_NAME, create_session
+from app.main import app
+from app.transcription_service import (
+    _get_audio_duration,
+    is_youtube_url,
+    transcribe_media_file,
+)
+
+
+class YouTubeUrlValidationTests(unittest.TestCase):
+    def test_accepts_supported_youtube_hosts(self):
+        self.assertTrue(is_youtube_url("https://www.youtube.com/watch?v=abc"))
+        self.assertTrue(is_youtube_url("https://youtu.be/abc"))
+
+    def test_rejects_other_hosts_and_unsafe_url_forms(self):
+        self.assertFalse(is_youtube_url("https://youtube.com.evil.example/watch?v=abc"))
+        self.assertFalse(is_youtube_url("https://example.com/watch?v=abc"))
+        self.assertFalse(is_youtube_url("https://user@youtube.com/watch?v=abc"))
+        self.assertFalse(is_youtube_url("https://youtube.com:8080/watch?v=abc"))
+        self.assertFalse(is_youtube_url("https://youtube.com:invalid/watch?v=abc"))
+        self.assertFalse(is_youtube_url("file:///etc/passwd"))
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is required")
+    def test_extracts_audio_and_transcribes_segments(self):
+        with tempfile.TemporaryDirectory() as directory:
+            working_dir = Path(directory)
+            source_path = working_dir / "sample.mp4"
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-nostdin",
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=frequency=1000:duration=1",
+                    "-c:a",
+                    "aac",
+                    str(source_path),
+                ],
+                check=True,
+                capture_output=True,
+            )
+            with patch(
+                "app.transcription_service.client.audio.transcriptions.create",
+                return_value=SimpleNamespace(text="Przykładowy tekst."),
+            ) as transcribe:
+                result = transcribe_media_file(source_path, working_dir)
+
+        self.assertEqual(result, "Przykładowy tekst.")
+        transcribe.assert_called_once()
+
+    @unittest.skipUnless(
+        shutil.which("ffmpeg") and shutil.which("ffprobe"),
+        "ffmpeg and ffprobe are required",
+    )
+    def test_reads_webm_duration_from_container_when_stream_duration_is_missing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source_path = Path(directory) / "sample.webm"
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-nostdin",
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=frequency=440:duration=5",
+                    "-c:a",
+                    "libopus",
+                    str(source_path),
+                ],
+                check=True,
+                capture_output=True,
+            )
+
+            duration = _get_audio_duration(source_path)
+
+        self.assertAlmostEqual(duration, 5, delta=0.1)
+
+    @unittest.skipUnless(
+        shutil.which("ffmpeg") and shutil.which("ffprobe"),
+        "ffmpeg and ffprobe are required",
+    )
+    def test_overlapping_chunks_preserve_words_at_boundaries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            working_dir = Path(directory)
+            source_path = working_dir / "sample.mp4"
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-nostdin",
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=frequency=440:duration=601",
+                    "-c:a",
+                    "aac",
+                    str(source_path),
+                ],
+                check=True,
+                capture_output=True,
+            )
+            transcriptions = [
+                SimpleNamespace(
+                    text="ignored",
+                    model_dump=lambda: {
+                        "words": [
+                            {"word": "Na ", "start": 298.1},
+                            {"word": "granicy ", "start": 299.3},
+                        ]
+                    },
+                ),
+                SimpleNamespace(
+                    text="ignored",
+                    model_dump=lambda: {
+                        "words": [
+                            {"word": "granicy ", "start": 1.3},
+                            {"word": "zdania ", "start": 2.0},
+                            {"word": "drugiego ", "start": 299.3},
+                        ]
+                    },
+                ),
+                SimpleNamespace(
+                    text="ignored",
+                    model_dump=lambda: {
+                        "words": [
+                            {"word": "drugiego ", "start": 1.3},
+                            {"word": "koniec.", "start": 2.0},
+                        ]
+                    },
+                ),
+            ]
+            with patch(
+                "app.transcription_service.client.audio.transcriptions.create",
+                side_effect=transcriptions,
+            ) as transcribe:
+                result = transcribe_media_file(source_path, working_dir)
+
+        self.assertEqual(result, "Na granicy zdania drugiego koniec.")
+        self.assertEqual(transcribe.call_count, 3)
+        self.assertEqual(transcribe.call_args.kwargs["language"], "pl")
+        self.assertEqual(
+            transcribe.call_args.kwargs["model"],
+            "whisper-large-v3",
+        )
+
+
+class TranscribeEndpointTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app)
+        self.client.cookies.set(COOKIE_NAME, create_session())
+
+    @patch("app.routes.transcribe_media_file", return_value="Transkrypcja testowa.")
+    def test_accepts_mp4_upload(self, transcribe):
+        response = self.client.post(
+            "/transcribe",
+            files={"file": ("nagranie.mp4", b"test video", "video/mp4")},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["transcript"], "Transkrypcja testowa.")
+        transcribe.assert_called_once()
+
+    @patch("app.routes.transcribe_media_file", return_value="Transkrypcja testowa.")
+    def test_accepts_mp3_upload(self, transcribe):
+        response = self.client.post(
+            "/transcribe",
+            files={"file": ("nagranie.mp3", b"test audio", "audio/mpeg")},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        transcribe.assert_called_once()
+
+    @patch("app.routes.transcribe_media_file", return_value="Transkrypcja testowa.")
+    def test_rejects_non_youtube_url(self, transcribe):
+        response = self.client.post(
+            "/transcribe",
+            data={"youtube_url": "https://example.com/video"},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        transcribe.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
