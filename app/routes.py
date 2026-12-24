@@ -17,7 +17,6 @@ from .auth import (
     is_valid_session,
     login,
     require_authentication,
-    secure_cookie_for,
     set_session_cookie,
 )
 from .document_service import extract_pdf_text
@@ -40,12 +39,8 @@ class LoginRequest(BaseModel):
 
 
 @router.post("/login")
-async def authenticate(credentials: LoginRequest, request: Request):
-    return login(
-        credentials.username,
-        credentials.password,
-        secure_cookie=secure_cookie_for(request),
-    )
+async def authenticate(credentials: LoginRequest):
+    return login(credentials.username, credentials.password)
 
 
 @router.post("/sso/consume")
@@ -107,7 +102,7 @@ async def consume_sso_ticket(request: Request, ticket: str = Form(...)):
         )
 
     response = RedirectResponse("/", status_code=status.HTTP_303_SEE_OTHER)
-    set_session_cookie(response, secure=secure_cookie_for(request))
+    set_session_cookie(response)
     logger.info("Logowanie SSO zakończone powodzeniem.")
     return response
 

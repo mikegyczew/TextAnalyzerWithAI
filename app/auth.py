@@ -43,7 +43,7 @@ def is_valid_session(value: str | None) -> bool:
     payload, signature = value.rsplit(".", 1)
     try:
         _, created_at = payload.rsplit(":", 1)
-        is_fresh = 0 <= time.time() - int(created_at) <= SESSION_TTL_SECONDS
+        is_fresh = time.time() - int(created_at) <= SESSION_TTL_SECONDS
     except (ValueError, TypeError):
         return False
 
@@ -66,28 +66,18 @@ def is_configured_account(username: str) -> bool:
     )
 
 
-def secure_cookie_for(request: Request) -> bool:
-    forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",", 1)[0]
-    return (
-        request.url.scheme == "https"
-        or forwarded_proto.strip().lower() == "https"
-        or os.getenv("RENDER", "").lower() == "true"
-        or os.getenv("COOKIE_SECURE", "").lower() == "true"
-    )
-
-
-def set_session_cookie(response: Response, *, secure: bool) -> None:
+def set_session_cookie(response: Response) -> None:
     response.set_cookie(
         COOKIE_NAME,
         create_session(),
         httponly=True,
         samesite="lax",
-        secure=secure,
+        secure=False,
         max_age=SESSION_TTL_SECONDS,
     )
 
 
-def login(username: str, password: str, *, secure_cookie: bool = False) -> JSONResponse:
+def login(username: str, password: str) -> JSONResponse:
     if not AUTH_USERNAME or not AUTH_PASSWORD or not AUTH_SECRET:
         logger.error("Logowanie niedostępne: nie skonfigurowano poświadczeń aplikacji.")
         raise HTTPException(
@@ -106,6 +96,6 @@ def login(username: str, password: str, *, secure_cookie: bool = False) -> JSONR
         )
 
     response = JSONResponse({"authenticated": True, "username": AUTH_USERNAME})
-    set_session_cookie(response, secure=secure_cookie)
+    set_session_cookie(response)
     logger.info("Użytkownik zalogował się.")
     return response

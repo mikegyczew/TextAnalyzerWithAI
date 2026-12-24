@@ -59,20 +59,30 @@ class SSOConsumeTests(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def test_valid_ticket_sets_regular_session_cookie_and_redirects_home(self):
+        ordinary_login = self.client.post(
+            "/login",
+            json={"username": "TestUser", "password": "test-only-account-password"},
+        )
         response = self.client.post(
             "/sso/consume?next=https://example.invalid",
             data={"ticket": make_ticket(roles=["admin"])},
         )
 
+        ordinary_cookie_attributes = ordinary_login.headers["set-cookie"].split(
+            ";",
+            1,
+        )[1]
+        sso_cookie_attributes = response.headers["set-cookie"].split(";", 1)[1]
         self.assertEqual(response.status_code, 303)
         self.assertEqual(response.headers["location"], "/")
         self.assertEqual(response.headers["cache-control"], "no-store")
         self.assertIn(COOKIE_NAME, response.cookies)
+        self.assertEqual(sso_cookie_attributes, ordinary_cookie_attributes)
         self.assertIn("; httponly", response.headers["set-cookie"].lower())
         self.assertNotIn("; secure", response.headers["set-cookie"].lower())
         self.assertTrue(self.client.get("/auth/status").json()["authenticated"])
 
-    def test_production_requires_https_and_marks_session_cookie_secure(self):
+    def test_production_requires_https_and_uses_regular_session_cookie(self):
         with patch.dict(os.environ, {"RENDER": "true"}):
             insecure_response = self.client.post(
                 "/sso/consume",
@@ -81,7 +91,7 @@ class SSOConsumeTests(unittest.TestCase):
 
         with patch.dict(
             os.environ,
-            {"RENDER": "false", "COOKIE_SECURE": "true"},
+            {"RENDER": "false", "COOKIE_SECURE": "false"},
         ):
             secure_response = self.client.post(
                 "/sso/consume",
@@ -92,7 +102,8 @@ class SSOConsumeTests(unittest.TestCase):
         self.assertEqual(insecure_response.status_code, 403)
         self.assertEqual(insecure_response.headers["cache-control"], "no-store")
         self.assertEqual(secure_response.status_code, 303)
-        self.assertIn("; secure", secure_response.headers["set-cookie"].lower())
+        self.assertIn("; httponly", secure_response.headers["set-cookie"].lower())
+        self.assertNotIn("; secure", secure_response.headers["set-cookie"].lower())
 
     def test_missing_form_field_response_is_not_cached(self):
         response = self.client.post("/sso/consume")
