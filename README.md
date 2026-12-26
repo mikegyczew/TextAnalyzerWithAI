@@ -1,5 +1,21 @@
 # TextAnalyzerWithAI
 
+## Uruchomienie w Dockerze
+
+Utwórz lokalny plik `.env` z wymaganymi zmiennymi środowiskowymi aplikacji, a
+następnie uruchom jeden kontener:
+
+```bash
+docker compose up --build -d
+```
+
+Aplikacja będzie dostępna pod `http://localhost`. Compose mapuje port 80 hosta
+bezpośrednio na aplikację; osobny kontener Nginx nie jest wymagany. Zatrzymanie:
+
+```bash
+docker compose down
+```
+
 ## Transkrypcja nagrań
 
 `POST /transcribe` zamienia nagranie na tekst. Endpoint wymaga zalogowanej sesji

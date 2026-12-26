@@ -2,19 +2,8 @@ services:
   api:
     build: .
     container_name: textanalyzerwithai-api
-    expose:
-      - "8000"
+    ports:
+      - "80:8000"
     env_file:
       - .env
-    restart: unless-stopped
-
-  nginx:
-    image: nginx:alpine
-    container_name: textanalyzerwithai-nginx
-    ports:
-      - "80:80"
-    volumes:
-      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
-    depends_on:
-      - api
     restart: unless-stopped
