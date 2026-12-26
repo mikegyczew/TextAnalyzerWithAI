@@ -2,16 +2,24 @@ import json
 import logging
 
 from fastapi import HTTPException
-from groq import APIStatusError, Groq
+from google import genai
+from google.genai.errors import APIError
 
-from .config import AI_MODEL, GROQ_API_KEY
+from .config import GEMINI_API_KEY, GEMINI_MODEL
 
 
 logger = logging.getLogger("textanalyzerwithai.ai")
-client = Groq(api_key=GROQ_API_KEY)
+client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 
 
-def ask_groq(questions: list[str], context: str) -> dict:
+def ask_gemini(questions: list[str], context: str) -> dict:
+    gemini_client = client
+    if gemini_client is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Analiza Gemini jest niedostępna. Skonfiguruj GEMINI_API_KEY.",
+        )
+
     questions_text = "\n".join(
         f"{index}. {question}"
         for index, question in enumerate(questions, start=1)
@@ -55,28 +63,17 @@ Zachowaj dokładną kolejność pytań.
 
     logger.info(
         "Wysyłanie zapytania do modelu %s dla %d pytań",
-        AI_MODEL,
+        GEMINI_MODEL,
         len(questions),
     )
     try:
-        response = client.chat.completions.create(
-            model=AI_MODEL,
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "Jesteś dokładnym analizatorem dokumentów przetargowych. "
-                        "Nie wolno Ci wymyślać danych."
-                    ),
-                },
-                {"role": "user", "content": prompt},
-            ],
-            temperature=0,
-            max_tokens=2000,
-            response_format={"type": "json_object"},
+        response = gemini_client.interactions.create(
+            model=GEMINI_MODEL,
+            input=prompt,
         )
-    except APIStatusError as error:
-        if error.status_code == 413:
+    except APIError as error:
+        logger.exception("Usługa Gemini nie mogła wykonać analizy")
+        if error.code == 413:
             raise HTTPException(
                 status_code=413,
                 detail="Dokument lub liczba pytań jest za duża dla wybranego modelu.",
@@ -86,11 +83,33 @@ Zachowaj dokładną kolejność pytań.
             detail="Usługa AI chwilowo nie mogła przetworzyć analizy.",
         ) from error
 
-    try:
-        return json.loads(response.choices[0].message.content)
-    except json.JSONDecodeError as error:
-        logger.exception("Model zwrócił niepoprawny JSON")
+    response_text = response.output_text
+    if not isinstance(response_text, str) or not response_text.strip():
+        logger.error("Gemini nie zwróciło tekstowej odpowiedzi")
         raise HTTPException(
-            status_code=500,
-            detail="Model zwrócił niepoprawny JSON.",
+            status_code=502,
+            detail="Gemini nie zwróciło odpowiedzi do analizy.",
+        )
+
+    try:
+        result = json.loads(response_text)
+    except json.JSONDecodeError as error:
+        logger.exception("Gemini zwróciło niepoprawny JSON")
+        raise HTTPException(
+            status_code=502,
+            detail="Gemini zwróciło niepoprawny JSON.",
         ) from error
+
+    answers = result.get("answers") if isinstance(result, dict) else None
+    if not isinstance(answers, list) or any(
+        not isinstance(answer, dict)
+        or not isinstance(answer.get("question"), str)
+        or not isinstance(answer.get("answer"), str)
+        for answer in answers
+    ):
+        logger.error("Gemini zwróciło odpowiedź w nieprawidłowym formacie")
+        raise HTTPException(
+            status_code=502,
+            detail="Gemini zwróciło odpowiedź w nieprawidłowym formacie.",
+        )
+    return result

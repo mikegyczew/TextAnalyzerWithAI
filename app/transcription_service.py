@@ -5,14 +5,29 @@ import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi import HTTPException
 from groq import APIConnectionError, APIStatusError, Groq
+from requests import RequestException
 from yt_dlp import YoutubeDL
 from yt_dlp.utils import DownloadError
+from youtube_transcript_api import (
+    NoTranscriptFound,
+    RequestBlocked,
+    TranscriptsDisabled,
+    YouTubeTranscriptApi,
+    YouTubeTranscriptApiException,
+    VideoUnavailable,
+)
+from youtube_transcript_api.proxies import GenericProxyConfig
 
-from .config import GROQ_API_KEY, TRANSCRIPTION_LANGUAGE, TRANSCRIPTION_MODEL
+from .config import (
+    GROQ_API_KEY,
+    TRANSCRIPTION_LANGUAGE,
+    TRANSCRIPTION_MODEL,
+    YOUTUBE_PROXY_URL,
+)
 
 
 logger = logging.getLogger("textanalyzerwithai.transcription")
@@ -28,8 +43,9 @@ YOUTUBE_HOSTS = {
     "youtu.be",
     "www.youtu.be",
 }
+YOUTUBE_VIDEO_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
-client = Groq(api_key=GROQ_API_KEY)
+client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
 
 
 @dataclass(frozen=True)
@@ -55,6 +71,102 @@ def is_youtube_url(url: str) -> bool:
     )
 
 
+def _youtube_video_id(url: str) -> str:
+    if not is_youtube_url(url):
+        raise HTTPException(
+            status_code=400,
+            detail="Podaj poprawny link z domeny YouTube.",
+        )
+
+    parsed = urlsplit(url.strip())
+    if parsed.hostname in {"youtu.be", "www.youtu.be"}:
+        video_id = parsed.path.strip("/").split("/", 1)[0]
+    elif parsed.path.rstrip("/") == "/watch":
+        video_id = next(iter(parse_qs(parsed.query).get("v", [])), "")
+    else:
+        path_parts = [part for part in parsed.path.split("/") if part]
+        video_id = (
+            path_parts[1]
+            if len(path_parts) > 1
+            and path_parts[0] in {"embed", "live", "shorts", "v"}
+            else ""
+        )
+
+    if not YOUTUBE_VIDEO_ID_PATTERN.fullmatch(video_id):
+        raise HTTPException(
+            status_code=400,
+            detail="Link YouTube nie zawiera prawidłowego identyfikatora filmu.",
+        )
+    return video_id
+
+
+def _download_youtube_transcript(url: str) -> str:
+    video_id = _youtube_video_id(url)
+    proxy_config = (
+        GenericProxyConfig(
+            http_url=YOUTUBE_PROXY_URL,
+            https_url=YOUTUBE_PROXY_URL,
+        )
+        if YOUTUBE_PROXY_URL
+        else None
+    )
+    transcript_api = YouTubeTranscriptApi(proxy_config=proxy_config)
+    try:
+        fetched_transcript = transcript_api.fetch(
+            video_id,
+            languages=[TRANSCRIPTION_LANGUAGE, "en"],
+        )
+    except (NoTranscriptFound, TranscriptsDisabled):
+        raise
+    except YouTubeTranscriptApiException as error:
+        error_type = type(error).__name__
+        logger.warning("Nie udało się pobrać napisów z YouTube (%s)", error_type)
+        if isinstance(error, RequestBlocked):
+            detail = (
+                "YouTube blokuje adres IP serwera. Skonfiguruj YOUTUBE_PROXY_URL "
+                "z proxy mającym dostęp do YouTube."
+            )
+        elif isinstance(error, VideoUnavailable):
+            detail = (
+                "YouTube nie udostępnia tego filmu serwerowi. Sprawdź, czy film jest "
+                "publiczny i dostępny w regionie serwera."
+            )
+        else:
+            detail = (
+                "Nie udało się pobrać napisów z YouTube "
+                f"({error_type}). Sprawdź dostępność filmu i spróbuj ponownie."
+            )
+        raise HTTPException(status_code=422, detail=detail) from error
+    except RequestException as error:
+        logger.warning(
+            "Błąd połączenia podczas pobierania napisów z YouTube (%s)",
+            type(error).__name__,
+        )
+        raise HTTPException(
+            status_code=502,
+            detail="Nie udało się połączyć z YouTube, aby pobrać napisy.",
+        ) from error
+
+    transcript = " ".join(
+        snippet.text.strip()
+        for snippet in fetched_transcript
+        if snippet.text.strip()
+    )
+    if not transcript:
+        raise HTTPException(
+            status_code=422,
+            detail="YouTube nie zwrócił tekstu napisów dla tego filmu.",
+        )
+
+    logger.info(
+        "Pobrano napisy YouTube: film=%s, język=%s, automatyczne=%s",
+        video_id,
+        fetched_transcript.language_code,
+        fetched_transcript.is_generated,
+    )
+    return transcript
+
+
 def _download_youtube_audio(url: str, working_dir: Path) -> Path:
     if not is_youtube_url(url):
         raise HTTPException(
@@ -73,6 +185,8 @@ def _download_youtube_audio(url: str, working_dir: Path) -> Path:
         "ignoreconfig": True,
         "socket_timeout": 15,
     }
+    if YOUTUBE_PROXY_URL:
+        options["proxy"] = YOUTUBE_PROXY_URL
     try:
         with YoutubeDL(options) as downloader:
             video_info = downloader.extract_info(url, download=True)
@@ -279,9 +393,28 @@ def transcribe_media_file(
     youtube_url: str | None = None,
 ) -> str:
     if youtube_url is not None:
-        source_path = _download_youtube_audio(youtube_url, working_dir)
+        try:
+            return _download_youtube_transcript(youtube_url)
+        except (NoTranscriptFound, TranscriptsDisabled):
+            logger.info(
+                "Film nie ma napisów w obsługiwanym języku; używam transkrypcji audio"
+            )
+            if client is None:
+                raise HTTPException(
+                    status_code=503,
+                    detail=(
+                        "Film nie ma dostępnych napisów. Transkrypcja audio wymaga "
+                        "konfiguracji GROQ_API_KEY."
+                    ),
+                )
+            source_path = _download_youtube_audio(youtube_url, working_dir)
     if source_path is None:
         raise ValueError("A media file or YouTube URL is required.")
+    if client is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Transkrypcja audio wymaga konfiguracji GROQ_API_KEY.",
+        )
 
     chunks = _extract_audio_chunks(source_path, working_dir)
     transcript_words = []

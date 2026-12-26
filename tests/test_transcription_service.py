@@ -14,6 +14,7 @@ from yt_dlp.utils import DownloadError
 
 
 os.environ["GROQ_API_KEY"] = "test-key"
+os.environ["GEMINI_API_KEY"] = "test-gemini-key"
 os.environ["AUTH_USERNAME"] = "TestUser"
 os.environ["AUTH_PASSWORD"] = "test-only-account-password"
 os.environ["AUTH_SECRET"] = "test-only-session-signing-key-not-a-real-secret"
@@ -21,14 +22,69 @@ os.environ["AUTH_SECRET"] = "test-only-session-signing-key-not-a-real-secret"
 from app.auth import COOKIE_NAME, create_session
 from app.main import app
 from app.transcription_service import (
+    AudioChunk,
     _download_youtube_audio,
     _get_audio_duration,
+    _youtube_video_id,
     is_youtube_url,
     transcribe_media_file,
 )
+from youtube_transcript_api import NoTranscriptFound, RequestBlocked
+
+
+class FetchedTranscriptStub(list):
+    language_code = "pl"
+    is_generated = True
 
 
 class YouTubeUrlValidationTests(unittest.TestCase):
+    def test_extracts_video_id_from_supported_url_shapes(self):
+        urls = (
+            "https://www.youtube.com/watch?v=aJJYFotzqB4&t=12",
+            "https://youtu.be/aJJYFotzqB4?t=12",
+            "https://www.youtube.com/shorts/aJJYFotzqB4",
+            "https://www.youtube.com/embed/aJJYFotzqB4",
+            "https://www.youtube.com/live/aJJYFotzqB4",
+        )
+
+        for url in urls:
+            with self.subTest(url=url):
+                self.assertEqual(_youtube_video_id(url), "aJJYFotzqB4")
+
+    def test_rejects_youtube_urls_without_a_valid_video_id(self):
+        with self.assertRaises(HTTPException) as error:
+            _youtube_video_id("https://www.youtube.com/watch?v=abc")
+
+        self.assertEqual(error.exception.status_code, 400)
+
+    def test_uses_configured_proxy_for_caption_requests(self):
+        with (
+            patch(
+                "app.transcription_service.YOUTUBE_PROXY_URL",
+                "http://proxy.example:8080",
+            ),
+            patch("app.transcription_service.GenericProxyConfig") as proxy_config,
+            patch("app.transcription_service.YouTubeTranscriptApi") as transcript_api,
+        ):
+            transcript_api.return_value.fetch.return_value = FetchedTranscriptStub(
+                [SimpleNamespace(text="Napisy z proxy.")]
+            )
+
+            result = transcribe_media_file(
+                None,
+                Path("/tmp"),
+                "https://www.youtube.com/watch?v=aJJYFotzqB4",
+            )
+
+        self.assertEqual(result, "Napisy z proxy.")
+        proxy_config.assert_called_once_with(
+            http_url="http://proxy.example:8080",
+            https_url="http://proxy.example:8080",
+        )
+        transcript_api.assert_called_once_with(
+            proxy_config=proxy_config.return_value
+        )
+
     def test_accepts_supported_youtube_hosts(self):
         self.assertTrue(is_youtube_url("https://www.youtube.com/watch?v=abc"))
         self.assertTrue(is_youtube_url("https://youtu.be/abc"))
@@ -40,6 +96,94 @@ class YouTubeUrlValidationTests(unittest.TestCase):
         self.assertFalse(is_youtube_url("https://youtube.com:8080/watch?v=abc"))
         self.assertFalse(is_youtube_url("https://youtube.com:invalid/watch?v=abc"))
         self.assertFalse(is_youtube_url("file:///etc/passwd"))
+
+    @patch("app.transcription_service._download_youtube_audio")
+    @patch("app.transcription_service.YouTubeTranscriptApi")
+    def test_uses_available_captions_without_downloading_audio(
+        self,
+        youtube_transcript_api,
+        download_audio,
+    ):
+        transcript_api = youtube_transcript_api.return_value
+        transcript_api.fetch.return_value = FetchedTranscriptStub([
+            SimpleNamespace(text="Pierwsza część."),
+            SimpleNamespace(text="Druga część."),
+        ])
+
+        result = transcribe_media_file(
+            None,
+            Path("/tmp"),
+            "https://www.youtube.com/watch?v=aJJYFotzqB4",
+        )
+
+        self.assertEqual(result, "Pierwsza część. Druga część.")
+        transcript_api.fetch.assert_called_once_with(
+            "aJJYFotzqB4",
+            languages=["pl", "en"],
+        )
+        download_audio.assert_not_called()
+
+    @patch("app.transcription_service._download_youtube_audio")
+    @patch("app.transcription_service.YouTubeTranscriptApi")
+    def test_falls_back_to_audio_when_captions_are_unavailable(
+        self,
+        youtube_transcript_api,
+        download_audio,
+    ):
+        transcript_api = youtube_transcript_api.return_value
+        transcript_api.fetch.side_effect = NoTranscriptFound(
+            "aJJYFotzqB4",
+            ["pl", "en"],
+            None,
+        )
+        download_audio.return_value = Path("/tmp/youtube.m4a")
+        with tempfile.TemporaryDirectory() as directory:
+            working_dir = Path(directory)
+            chunk_path = working_dir / "chunk.wav"
+            chunk_path.write_bytes(b"audio")
+            audio_chunk = AudioChunk(chunk_path, 0, 2)
+
+            with (
+                patch(
+                    "app.transcription_service._extract_audio_chunks",
+                    return_value=[audio_chunk],
+                ),
+                patch(
+                    "app.transcription_service.client.audio.transcriptions.create",
+                    return_value=SimpleNamespace(text="Transkrypcja z audio."),
+                ) as transcribe,
+            ):
+                result = transcribe_media_file(
+                    None,
+                    working_dir,
+                    "https://www.youtube.com/watch?v=aJJYFotzqB4",
+                )
+
+        self.assertEqual(result, "Transkrypcja z audio.")
+        download_audio.assert_called_once()
+        transcribe.assert_called_once()
+
+    @patch("app.transcription_service._download_youtube_audio")
+    @patch("app.transcription_service.YouTubeTranscriptApi")
+    def test_reports_when_youtube_blocks_the_server_ip(
+        self,
+        youtube_transcript_api,
+        download_audio,
+    ):
+        youtube_transcript_api.return_value.fetch.side_effect = RequestBlocked(
+            "aJJYFotzqB4"
+        )
+
+        with self.assertRaises(HTTPException) as error:
+            transcribe_media_file(
+                None,
+                Path("/tmp"),
+                "https://www.youtube.com/watch?v=aJJYFotzqB4",
+            )
+
+        self.assertEqual(error.exception.status_code, 422)
+        self.assertIn("YOUTUBE_PROXY_URL", error.exception.detail)
+        download_audio.assert_not_called()
 
     @patch("app.transcription_service.YoutubeDL")
     def test_exposes_download_reason_without_signed_urls(self, youtube_dl):

@@ -43,15 +43,27 @@ curl -X POST http://localhost/transcribe \
 Zamiast MP4 możesz przesłać plik MP3, np. `-F 'file=@nagranie.mp3'`.
 
 W odpowiedzi zwracany jest JSON zawierający `transcript`, liczbę znaków i słów.
-transkrypcja korzysta z dokładniejszego, ale potencjalnie droższego modelu Groq
-(`TRANSCRIPTION_MODEL`, domyślnie `whisper-large-v3`) i zakłada język polski
-(`TRANSCRIPTION_LANGUAGE=pl`).
-Dłuższe nagrania są dzielone na nachodzące na siebie fragmenty, aby ograniczyć
-utratę słów na granicach. Serwer wymaga również `ffmpeg` i `ffprobe`; obraz
-Dockera instaluje `ffmpeg` oraz Deno, a `yt-dlp[default]` dostarcza skrypty
-wymagane do pobierania z YouTube. Po transkrypcji tekst zostaje wstawiony do
-dotychczasowego pola treści. Można następnie zadawać pytania w ten sam sposób
-co przy wklejonym tekście.
+Link YouTube jest najpierw używany do pobrania dostępnych napisów (preferowany
+język `TRANSCRIPTION_LANGUAGE`, domyślnie `pl`, a następnie angielski). Jeśli
+film nie ma napisów w tych językach, aplikacja próbuje pobrać audio i
+transkrybować je przez Groq Whisper. Przesłane pliki MP4/MP3 również wymagają
+`GROQ_API_KEY`. Dłuższe nagrania są dzielone na nachodzące na siebie fragmenty,
+aby ograniczyć utratę słów na granicach.
+
+YouTube może blokować adresy IP serwerów chmurowych, w tym Rendera. W takim
+przypadku endpoint zwraca czytelny błąd zamiast próbować pobierać całe audio.
+Można ustawić opcjonalne `YOUTUBE_PROXY_URL` (adres HTTP/HTTPS proxy) w
+zmiennych środowiskowych Rendera. Aplikacja użyje go zarówno do pobrania
+napisów, jak i audio.
+
+Analiza dokumentów i wstawionego transkryptu korzysta z Gemini:
+
+- `GEMINI_API_KEY` — wymagany do analizy,
+- `GEMINI_MODEL` — opcjonalny; domyślnie `gemini-3.6-flash`.
+
+Po transkrypcji tekst zostaje wstawiony do dotychczasowego pola treści. Można
+następnie zadawać pytania w ten sam sposób co przy wklejonym tekście; odpowiedzi
+generuje Gemini.
 
 ## Logowanie SSO z Portfolio Hub
 
