@@ -1,3 +1,4 @@
+import logging
 import os
 import shutil
 import subprocess
@@ -7,7 +8,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from yt_dlp.utils import DownloadError
 
 
 os.environ["GROQ_API_KEY"] = "test-key"
@@ -18,6 +21,7 @@ os.environ["AUTH_SECRET"] = "test-only-session-signing-key-not-a-real-secret"
 from app.auth import COOKIE_NAME, create_session
 from app.main import app
 from app.transcription_service import (
+    _download_youtube_audio,
     _get_audio_duration,
     is_youtube_url,
     transcribe_media_file,
@@ -36,6 +40,28 @@ class YouTubeUrlValidationTests(unittest.TestCase):
         self.assertFalse(is_youtube_url("https://youtube.com:8080/watch?v=abc"))
         self.assertFalse(is_youtube_url("https://youtube.com:invalid/watch?v=abc"))
         self.assertFalse(is_youtube_url("file:///etc/passwd"))
+
+    @patch("app.transcription_service.YoutubeDL")
+    def test_logs_download_reason_without_signed_urls(self, youtube_dl):
+        downloader = youtube_dl.return_value.__enter__.return_value
+        downloader.extract_info.side_effect = DownloadError(
+            "HTTP Error 403: https://googlevideo.example/file?sig=secret"
+        )
+
+        with self.assertLogs(
+            "textanalyzerwithai.transcription",
+            level=logging.WARNING,
+        ) as logs:
+            with self.assertRaises(HTTPException) as error:
+                _download_youtube_audio(
+                    "https://www.youtube.com/watch?v=abc",
+                    Path("/tmp"),
+                )
+
+        self.assertEqual(error.exception.status_code, 422)
+        log_message = "\n".join(logs.output)
+        self.assertIn("HTTP Error 403", log_message)
+        self.assertNotIn("sig=secret", log_message)
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is required")
     def test_extracts_audio_and_transcribes_segments(self):

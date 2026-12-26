@@ -1,6 +1,7 @@
 import json
-import math
 import logging
+import math
+import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -77,7 +78,12 @@ def _download_youtube_audio(url: str, working_dir: Path) -> Path:
             video_info = downloader.extract_info(url, download=True)
             source_path = Path(downloader.prepare_filename(video_info))
     except DownloadError as error:
-        logger.warning("Nie udało się pobrać źródła YouTube.")
+        error_detail = re.sub(r"https?://\S+", "[URL]", str(error))[:500]
+        logger.warning(
+            "Nie udało się pobrać źródła YouTube przez yt-dlp (%s): %s",
+            type(error).__name__,
+            error_detail,
+        )
         raise HTTPException(
             status_code=422,
             detail="Nie udało się pobrać filmu z YouTube.",
