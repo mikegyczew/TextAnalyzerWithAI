@@ -42,7 +42,7 @@ class YouTubeUrlValidationTests(unittest.TestCase):
         self.assertFalse(is_youtube_url("file:///etc/passwd"))
 
     @patch("app.transcription_service.YoutubeDL")
-    def test_logs_download_reason_without_signed_urls(self, youtube_dl):
+    def test_exposes_download_reason_without_signed_urls(self, youtube_dl):
         downloader = youtube_dl.return_value.__enter__.return_value
         downloader.extract_info.side_effect = DownloadError(
             "HTTP Error 403: https://googlevideo.example/file?sig=secret"
@@ -62,6 +62,8 @@ class YouTubeUrlValidationTests(unittest.TestCase):
         log_message = "\n".join(logs.output)
         self.assertIn("HTTP Error 403", log_message)
         self.assertNotIn("sig=secret", log_message)
+        self.assertIn("HTTP Error 403", error.exception.detail)
+        self.assertNotIn("sig=secret", error.exception.detail)
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is required")
     def test_extracts_audio_and_transcribes_segments(self):

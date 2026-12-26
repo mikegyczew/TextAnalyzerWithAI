@@ -86,7 +86,10 @@ def _download_youtube_audio(url: str, working_dir: Path) -> Path:
         )
         raise HTTPException(
             status_code=422,
-            detail="Nie udało się pobrać filmu z YouTube.",
+            detail=(
+                "Nie udało się pobrać filmu z YouTube. "
+                f"Szczegóły: {error_detail}"
+            ),
         ) from error
 
     if not source_path.is_file():
