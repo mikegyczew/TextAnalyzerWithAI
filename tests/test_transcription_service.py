@@ -10,7 +10,13 @@ from unittest.mock import patch
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from requests import HTTPError
 from yt_dlp.utils import DownloadError
+from youtube_transcript_api import (
+    NoTranscriptFound,
+    RequestBlocked,
+    YouTubeRequestFailed,
+)
 
 
 os.environ["GROQ_API_KEY"] = "test-key"
@@ -29,7 +35,6 @@ from app.transcription_service import (
     is_youtube_url,
     transcribe_media_file,
 )
-from youtube_transcript_api import NoTranscriptFound, RequestBlocked
 
 
 class FetchedTranscriptStub(list):
@@ -84,6 +89,34 @@ class YouTubeUrlValidationTests(unittest.TestCase):
         transcript_api.assert_called_once_with(
             proxy_config=proxy_config.return_value
         )
+
+    @patch("app.transcription_service._download_youtube_audio")
+    @patch("app.transcription_service.YouTubeTranscriptApi")
+    def test_exposes_http_reason_without_leaking_request_url(
+        self,
+        youtube_transcript_api,
+        download_audio,
+    ):
+        youtube_transcript_api.return_value.fetch.side_effect = YouTubeRequestFailed(
+            "aJJYFotzqB4",
+            HTTPError(
+                "403 Client Error: Forbidden for url: "
+                "https://youtube.com/api?token=private-value"
+            ),
+        )
+
+        with self.assertRaises(HTTPException) as error:
+            transcribe_media_file(
+                None,
+                Path("/tmp"),
+                "https://www.youtube.com/watch?v=aJJYFotzqB4",
+            )
+
+        self.assertEqual(error.exception.status_code, 422)
+        self.assertIn("403 Client Error: Forbidden", error.exception.detail)
+        self.assertIn("[URL]", error.exception.detail)
+        self.assertNotIn("private-value", error.exception.detail)
+        download_audio.assert_not_called()
 
     def test_accepts_supported_youtube_hosts(self):
         self.assertTrue(is_youtube_url("https://www.youtube.com/watch?v=abc"))

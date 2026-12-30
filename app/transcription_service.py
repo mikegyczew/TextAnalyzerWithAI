@@ -16,6 +16,7 @@ from youtube_transcript_api import (
     NoTranscriptFound,
     RequestBlocked,
     TranscriptsDisabled,
+    YouTubeRequestFailed,
     YouTubeTranscriptApi,
     YouTubeTranscriptApiException,
     VideoUnavailable,
@@ -118,6 +119,20 @@ def _download_youtube_transcript(url: str) -> str:
         )
     except (NoTranscriptFound, TranscriptsDisabled):
         raise
+    except YouTubeRequestFailed as error:
+        reason = re.sub(r"https?://\S+", "[URL]", error.reason)[:300]
+        logger.warning(
+            "Żądanie pobrania napisów z YouTube nie powiodło się: %s",
+            reason,
+        )
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "YouTube odrzucił żądanie pobrania napisów. "
+                f"Szczegóły: {reason}. Jeśli odpowiedź wskazuje blokadę "
+                "serwera, skonfiguruj YOUTUBE_PROXY_URL."
+            ),
+        ) from error
     except YouTubeTranscriptApiException as error:
         error_type = type(error).__name__
         logger.warning("Nie udało się pobrać napisów z YouTube (%s)", error_type)
