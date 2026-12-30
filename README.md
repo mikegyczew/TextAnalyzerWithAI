@@ -48,7 +48,7 @@ Gemini najpierw tworzy transkrypt; pliki MP4/MP3 są nadal transkrybowane przez
 Groq Whisper. Analiza tekstu pozostaje osobnym wywołaniem Groq.
 
 - `GEMINI_API_KEY` — wymagany tylko do transkrypcji linków YouTube,
-- `GEMINI_VIDEO_MODEL` — model transkrypcji YouTube; domyślnie `gemini-helium`,
+- `GEMINI_VIDEO_MODEL` — model transkrypcji YouTube; domyślnie `gemini-3.1-flash-lite`,
 - `GROQ_API_KEY` — wymagany do transkrypcji przesłanych plików i analizy,
 - `AI_MODEL` — model analizy; domyślnie `openai/gpt-oss-120b`,
 - `TRANSCRIPTION_MODEL` — model transkrypcji; domyślnie `whisper-large-v3`,

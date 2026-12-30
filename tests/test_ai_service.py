@@ -104,6 +104,7 @@ class GeminiYouTubeTranscriptionTests(unittest.TestCase):
         call = gemini_client.interactions.create.call_args.kwargs
         self.assertEqual(call["model"], GEMINI_VIDEO_MODEL)
         self.assertEqual(call["input"][1], {"type": "video", "uri": youtube_url})
+        self.assertEqual(call["max_output_tokens"], 65536)
 
 
 if __name__ == "__main__":

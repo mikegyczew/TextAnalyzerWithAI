@@ -37,7 +37,7 @@ Zwróć wyłącznie tekst transkrypcji, bez wstępu i komentarzy.
                 {"type": "text", "text": prompt},
                 {"type": "video", "uri": url},
             ],
-            max_output_tokens=32768,
+            max_output_tokens=65536,
         )
     except APIError as error:
         logger.exception("Gemini nie mogło utworzyć transkrypcji YouTube")
