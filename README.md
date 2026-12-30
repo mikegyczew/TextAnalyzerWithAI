@@ -43,32 +43,20 @@ curl -X POST http://localhost/transcribe \
 Zamiast MP4 możesz przesłać plik MP3, np. `-F 'file=@nagranie.mp3'`.
 
 W odpowiedzi zwracany jest JSON zawierający `transcript`, liczbę znaków i słów.
-Link YouTube jest najpierw używany do pobrania dostępnych napisów (preferowany
-język `TRANSCRIPTION_LANGUAGE`, domyślnie `pl`, a następnie angielski). Jeśli
-film nie ma napisów w tych językach, aplikacja próbuje pobrać audio i
-transkrybować je przez Groq Whisper. Przesłane pliki MP4/MP3 również wymagają
-`GROQ_API_KEY`. Dłuższe nagrania są dzielone na nachodzące na siebie fragmenty,
-aby ograniczyć utratę słów na granicach.
-
-YouTube może blokować adresy IP serwerów chmurowych, w tym Rendera. W takim
-przypadku można skonfigurować `SUPADATA_API_KEY` w zmiennych środowiskowych
-Rendera. Aplikacja pobiera wtedy istniejące napisy przez Supadata (`mode=native`),
-bez zlecania tej usłudze generowania transkrypcji. Plan Free Supadata obejmuje
-100 zapytań miesięcznie; wymagany klucz można uzyskać po założeniu konta.
-
-Bez `SUPADATA_API_KEY` aplikacja próbuje pobrać napisy bezpośrednio z YouTube.
-Jeśli IP serwera jest blokowane, błąd może wymagać proxy skonfigurowanego przez
-`YOUTUBE_PROXY_URL`. Zmienna ta jest używana również przy zapasowym pobieraniu
-audio.
-
-Analiza dokumentów i wstawionego transkryptu korzysta z Gemini:
+Link YouTube jest przekazywany bezpośrednio do Gemini jako publiczne źródło
+wideo. Gemini najpierw zwraca tekst transkrypcji; dopiero po jej otrzymaniu
+można uruchomić osobną analizę transkryptu. Dzięki temu Render nie pobiera
+samodzielnie filmu ani napisów z YouTube. Funkcja wymaga publicznie dostępnego
+filmu oraz `GEMINI_API_KEY`.
 
 - `GEMINI_API_KEY` — wymagany do analizy,
-- `GEMINI_MODEL` — opcjonalny; domyślnie `gemini-3.6-flash`.
+- `GEMINI_MODEL` — model analizy; domyślnie `gemini-3.6-flash`,
+- `GEMINI_VIDEO_MODEL` — model transkrypcji wideo; domyślnie `gemini-helium`.
 
-Po transkrypcji tekst zostaje wstawiony do dotychczasowego pola treści. Można
-następnie zadawać pytania w ten sam sposób co przy wklejonym tekście; odpowiedzi
-generuje Gemini.
+Gemini obsługuje podawanie adresu YouTube jako wejścia wideo w trybie preview;
+treść odpowiedzi transkrypcji może nie być idealnym zapisem słowo w słowo.
+Przesłane pliki MP4/MP3 nadal korzystają z Groq Whisper (`GROQ_API_KEY`) i
+wymagają `ffmpeg` oraz `ffprobe`; długie pliki są dzielone na fragmenty.
 
 ## Logowanie SSO z Portfolio Hub
 

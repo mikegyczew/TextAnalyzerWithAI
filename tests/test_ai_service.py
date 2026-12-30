@@ -13,9 +13,9 @@ os.environ["AUTH_SECRET"] = "test-only-session-signing-key-not-a-real-secret"
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from app.ai_service import ask_gemini
+from app.ai_service import ask_gemini, transcribe_youtube_video
 from app.auth import COOKIE_NAME, create_session
-from app.config import GEMINI_MODEL
+from app.config import GEMINI_MODEL, GEMINI_VIDEO_MODEL
 from app.main import app
 
 
@@ -27,6 +27,32 @@ class GeminiAnalysisTests(unittest.TestCase):
 
         self.assertEqual(error.exception.status_code, 503)
         self.assertIn("GEMINI_API_KEY", error.exception.detail)
+
+    @patch("app.ai_service.client", None)
+    def test_reports_missing_key_for_youtube_transcription(self):
+        with self.assertRaises(HTTPException) as error:
+            transcribe_youtube_video("https://www.youtube.com/watch?v=aJJYFotzqB4")
+
+        self.assertEqual(error.exception.status_code, 503)
+        self.assertIn("GEMINI_API_KEY", error.exception.detail)
+
+    @patch("app.ai_service.client")
+    def test_asks_gemini_video_model_for_a_transcript(self, gemini_client):
+        youtube_url = "https://www.youtube.com/watch?v=aJJYFotzqB4"
+        gemini_client.interactions.create.return_value = SimpleNamespace(
+            output_text="Transkrypcja wypowiedzi z filmu."
+        )
+
+        transcript = transcribe_youtube_video(youtube_url)
+
+        self.assertEqual(transcript, "Transkrypcja wypowiedzi z filmu.")
+        call = gemini_client.interactions.create.call_args
+        self.assertEqual(call.kwargs["model"], GEMINI_VIDEO_MODEL)
+        self.assertEqual(
+            call.kwargs["input"][1],
+            {"type": "video", "uri": youtube_url},
+        )
+        self.assertIn("transkrypcję całej słyszalnej mowy", call.kwargs["input"][0]["text"])
 
     @patch("app.ai_service.client")
     def test_sends_question_and_transcript_context_to_gemini(self, gemini_client):
