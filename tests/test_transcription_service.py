@@ -9,10 +9,10 @@ from unittest.mock import patch
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from yt_dlp.utils import DownloadError
 
 
 os.environ["GROQ_API_KEY"] = "test-key"
+os.environ["GEMINI_API_KEY"] = "test-gemini-key"
 os.environ["AUTH_USERNAME"] = "TestUser"
 os.environ["AUTH_PASSWORD"] = "test-only-account-password"
 os.environ["AUTH_SECRET"] = "test-only-session-signing-key-not-a-real-secret"
@@ -21,7 +21,6 @@ from app.auth import COOKIE_NAME, create_session
 from app.main import app
 from app.transcription_service import (
     AudioChunk,
-    _download_youtube_audio,
     _get_audio_duration,
     _youtube_video_id,
     is_youtube_url,
@@ -61,107 +60,25 @@ class YouTubeUrlValidationTests(unittest.TestCase):
         self.assertFalse(is_youtube_url("https://youtube.com:invalid/watch?v=abc"))
         self.assertFalse(is_youtube_url("file:///etc/passwd"))
 
-    @patch("app.transcription_service.YoutubeDL")
-    def test_explains_youtube_bot_check_and_safe_alternative(self, youtube_dl):
-        downloader = youtube_dl.return_value.__enter__.return_value
-        downloader.extract_info.side_effect = DownloadError(
-            "Sign in to confirm you’re not a bot."
-        )
-
-        with tempfile.TemporaryDirectory() as directory:
-            with self.assertRaises(HTTPException) as error:
-                _download_youtube_audio(
-                    "https://www.youtube.com/watch?v=aJJYFotzqB4",
-                    Path(directory),
-                )
-
-        self.assertEqual(error.exception.status_code, 422)
-        self.assertIn("YOUTUBE_COOKIES_FILE", error.exception.detail)
-        self.assertIn("albo wgraj MP4/MP3", error.exception.detail)
-
-    @patch("app.transcription_service.YoutubeDL")
-    def test_reports_when_youtube_rejects_configured_cookies(self, youtube_dl):
-        with tempfile.TemporaryDirectory() as directory:
-            working_dir = Path(directory)
-            cookie_path = working_dir / "youtube-cookies.txt"
-            cookie_path.write_text("# Netscape HTTP Cookie File\n")
-            downloader = youtube_dl.return_value.__enter__.return_value
-            downloader.extract_info.side_effect = DownloadError(
-                "Sign in to confirm you’re not a bot."
-            )
-
-            with patch(
-                "app.transcription_service.YOUTUBE_COOKIES_FILE",
-                str(cookie_path),
-            ):
-                with self.assertRaises(HTTPException) as error:
-                    _download_youtube_audio(
-                        "https://www.youtube.com/watch?v=aJJYFotzqB4",
-                        working_dir,
-                    )
-
-        self.assertEqual(error.exception.status_code, 422)
-        self.assertIn("mimo przekazania pliku cookies", error.exception.detail)
-        self.assertNotIn("YOUTUBE_COOKIES_FILE", error.exception.detail)
-
-    @patch("app.transcription_service.YoutubeDL")
-    def test_passes_configured_cookie_file_to_ytdlp(self, youtube_dl):
-        with tempfile.TemporaryDirectory() as directory:
-            working_dir = Path(directory)
-            cookie_path = working_dir / "youtube-cookies.txt"
-            cookie_path.write_text("# Netscape HTTP Cookie File\n")
-            source_path = working_dir / "youtube.m4a"
-            source_path.write_bytes(b"audio")
-            downloader = youtube_dl.return_value.__enter__.return_value
-            downloader.extract_info.return_value = {"id": "aJJYFotzqB4"}
-            downloader.prepare_filename.return_value = str(source_path)
-
-            with patch(
-                "app.transcription_service.YOUTUBE_COOKIES_FILE",
-                str(cookie_path),
-            ):
-                _download_youtube_audio(
-                    "https://www.youtube.com/watch?v=aJJYFotzqB4",
-                    working_dir,
-                )
-
-        self.assertEqual(
-            youtube_dl.call_args.args[0]["cookiefile"],
-            str(cookie_path),
-        )
-
     @patch("app.transcription_service.client.audio.transcriptions.create")
-    @patch("app.transcription_service._extract_audio_chunks")
-    @patch("app.transcription_service.YoutubeDL")
-    def test_downloads_youtube_audio_and_transcribes_it_with_groq(
+    @patch(
+        "app.transcription_service.transcribe_youtube_video",
+        return_value="Transkrypt z Gemini.",
+    )
+    def test_sends_youtube_url_to_gemini_without_using_groq(
         self,
-        youtube_dl,
-        extract_audio_chunks,
-        transcribe,
+        transcribe_gemini,
+        transcribe_groq,
     ):
         youtube_url = "https://www.youtube.com/watch?v=aJJYFotzqB4"
-        transcribe.return_value = SimpleNamespace(text="Transkrypt z Groqa.")
 
         with tempfile.TemporaryDirectory() as directory:
             working_dir = Path(directory)
-            source_path = working_dir / "youtube.m4a"
-            source_path.write_bytes(b"video audio")
-            audio_path = working_dir / "audio-000.wav"
-            audio_path.write_bytes(b"audio")
-            downloader = youtube_dl.return_value.__enter__.return_value
-            downloader.extract_info.return_value = {"id": "aJJYFotzqB4"}
-            downloader.prepare_filename.return_value = str(source_path)
-            extract_audio_chunks.return_value = [
-                AudioChunk(audio_path, start=0, duration=1),
-            ]
-
             result = transcribe_media_file(None, working_dir, youtube_url)
 
-        self.assertEqual(result, "Transkrypt z Groqa.")
-        downloader.extract_info.assert_called_once_with(youtube_url, download=True)
-        extract_audio_chunks.assert_called_once_with(source_path, working_dir)
-        transcribe.assert_called_once()
-        self.assertEqual(transcribe.call_args.kwargs["model"], "whisper-large-v3")
+        self.assertEqual(result, "Transkrypt z Gemini.")
+        transcribe_gemini.assert_called_once_with(youtube_url)
+        transcribe_groq.assert_not_called()
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is required")
     def test_extracts_audio_and_transcribes_segments(self):

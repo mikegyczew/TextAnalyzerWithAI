@@ -9,14 +9,12 @@ from urllib.parse import parse_qs, urlsplit
 
 from fastapi import HTTPException
 from groq import APIConnectionError, APIStatusError, Groq
-from yt_dlp import YoutubeDL
-from yt_dlp.utils import DownloadError
 
+from .ai_service import transcribe_youtube_video
 from .config import (
     GROQ_API_KEY,
     TRANSCRIPTION_LANGUAGE,
     TRANSCRIPTION_MODEL,
-    YOUTUBE_COOKIES_FILE,
 )
 
 
@@ -88,77 +86,6 @@ def _youtube_video_id(url: str) -> str:
             detail="Link YouTube nie zawiera prawidłowego identyfikatora filmu.",
         )
     return video_id
-
-
-def _download_youtube_audio(url: str, working_dir: Path) -> Path:
-    _youtube_video_id(url)
-    options = {
-        "format": "bestaudio[ext=m4a]/bestaudio/best",
-        "outtmpl": str(working_dir / "youtube.%(ext)s"),
-        "noplaylist": True,
-        "max_filesize": MAX_SOURCE_SIZE,
-        "js_runtimes": {"deno": {}, "node": {}},
-        "quiet": True,
-        "no_warnings": True,
-        "ignoreconfig": True,
-        "socket_timeout": 15,
-    }
-    if YOUTUBE_COOKIES_FILE:
-        cookie_path = Path(YOUTUBE_COOKIES_FILE)
-        if not cookie_path.is_file():
-            raise HTTPException(
-                status_code=503,
-                detail="Skonfigurowany plik cookies YouTube nie jest dostępny na serwerze.",
-            )
-        options["cookiefile"] = str(cookie_path)
-
-    try:
-        with YoutubeDL(options) as downloader:
-            video_info = downloader.extract_info(url, download=True)
-            source_path = Path(downloader.prepare_filename(video_info))
-    except DownloadError as error:
-        error_text = str(error)
-        error_detail = re.sub(r"https?://\S+", "[URL]", error_text)[:500]
-        logger.warning(
-            "Nie udało się pobrać źródła YouTube przez yt-dlp (%s): %s",
-            type(error).__name__,
-            error_detail,
-        )
-        normalized_error = error_text.replace("’", "'").casefold()
-        if "sign in to confirm you're not a bot" in normalized_error:
-            if YOUTUBE_COOKIES_FILE:
-                detail = (
-                    "YouTube nadal blokuje pobieranie mimo przekazania pliku "
-                    "cookies. Sprawdź, czy eksport jest aktualny i czy konto ma "
-                    "dostęp do filmu; blokada adresu IP Rendera może nadal "
-                    "występować."
-                )
-            else:
-                detail = (
-                    "YouTube blokuje pobieranie z adresu serwera. Nie wykryto "
-                    "skonfigurowanego pliku cookies. Dodaj go w Renderze i ustaw "
-                    "YOUTUBE_COOKIES_FILE albo wgraj MP4/MP3 bezpośrednio."
-                )
-            raise HTTPException(
-                status_code=422,
-                detail=detail,
-            ) from error
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                "Nie udało się pobrać filmu z YouTube. "
-                f"Szczegóły: {error_detail}"
-            ),
-        ) from error
-
-    if not source_path.is_file():
-        raise HTTPException(
-            status_code=422,
-            detail="Nie udało się pobrać filmu z YouTube.",
-        )
-    if source_path.stat().st_size > MAX_SOURCE_SIZE:
-        raise HTTPException(status_code=413, detail="Film przekracza limit 500 MB.")
-    return source_path
 
 
 def _get_audio_duration(source_path: Path) -> float:
@@ -338,12 +265,8 @@ def transcribe_media_file(
     youtube_url: str | None = None,
 ) -> str:
     if youtube_url is not None:
-        if client is None:
-            raise HTTPException(
-                status_code=503,
-                detail="Transkrypcja audio wymaga konfiguracji GROQ_API_KEY.",
-            )
-        source_path = _download_youtube_audio(youtube_url, working_dir)
+        _youtube_video_id(youtube_url)
+        return transcribe_youtube_video(youtube_url)
     if source_path is None:
         raise ValueError("A media file or YouTube URL is required.")
     if client is None:

@@ -2,13 +2,58 @@ import json
 import logging
 
 from fastapi import HTTPException
+from google import genai
+from google.genai.errors import APIError
 from groq import APIConnectionError, APIStatusError, Groq
 
-from .config import AI_MODEL, GROQ_API_KEY
+from .config import AI_MODEL, GEMINI_API_KEY, GEMINI_VIDEO_MODEL, GROQ_API_KEY
 
 
 logger = logging.getLogger("textanalyzerwithai.ai")
+gemini_client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
+
+
+def transcribe_youtube_video(url: str) -> str:
+    active_gemini_client = gemini_client
+    if active_gemini_client is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Transkrypcja YouTube wymaga konfiguracji GEMINI_API_KEY.",
+        )
+
+    prompt = """
+Wykonaj możliwie wierną transkrypcję całej słyszalnej mowy z tego filmu.
+Nie streszczaj, nie analizuj i nie pomijaj fragmentów.
+Zachowaj język oryginalnej wypowiedzi, interpunkcję i podział na akapity.
+Jeśli fragmentu nie da się zrozumieć, oznacz go jako [niezrozumiałe].
+Zwróć wyłącznie tekst transkrypcji, bez wstępu i komentarzy.
+"""
+    logger.info("Wysyłanie filmu YouTube do Gemini (%s)", GEMINI_VIDEO_MODEL)
+    try:
+        response = active_gemini_client.interactions.create(
+            model=GEMINI_VIDEO_MODEL,
+            input=[
+                {"type": "text", "text": prompt},
+                {"type": "video", "uri": url},
+            ],
+            max_output_tokens=32768,
+        )
+    except APIError as error:
+        logger.exception("Gemini nie mogło utworzyć transkrypcji YouTube")
+        raise HTTPException(
+            status_code=502,
+            detail="Gemini nie mogło odczytać tego filmu z podanego linku.",
+        ) from error
+
+    transcript = response.output_text
+    if not isinstance(transcript, str) or not transcript.strip():
+        logger.error("Gemini nie zwróciło tekstowej transkrypcji")
+        raise HTTPException(
+            status_code=502,
+            detail="Gemini nie zwróciło tekstowej transkrypcji filmu.",
+        )
+    return transcript.strip()
 
 
 def ask_groq(questions: list[str], context: str) -> dict:

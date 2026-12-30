@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 os.environ["GROQ_API_KEY"] = "test-groq-key"
+os.environ["GEMINI_API_KEY"] = "test-gemini-key"
 os.environ["AUTH_USERNAME"] = "TestUser"
 os.environ["AUTH_PASSWORD"] = "test-only-account-password"
 os.environ["AUTH_SECRET"] = "test-only-session-signing-key-not-a-real-secret"
@@ -12,9 +13,9 @@ os.environ["AUTH_SECRET"] = "test-only-session-signing-key-not-a-real-secret"
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from app.ai_service import ask_groq
+from app.ai_service import ask_groq, transcribe_youtube_video
 from app.auth import COOKIE_NAME, create_session
-from app.config import AI_MODEL
+from app.config import AI_MODEL, GEMINI_VIDEO_MODEL
 from app.main import app
 
 
@@ -77,6 +78,32 @@ class GroqAnalysisTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         ask_groq_mock.assert_called_once()
         self.assertIn(transcript, ask_groq_mock.call_args.args[1])
+
+
+class GeminiYouTubeTranscriptionTests(unittest.TestCase):
+    @patch("app.ai_service.gemini_client", None)
+    def test_requires_gemini_key_for_youtube_url(self):
+        with self.assertRaises(HTTPException) as error:
+            transcribe_youtube_video(
+                "https://www.youtube.com/watch?v=aJJYFotzqB4"
+            )
+
+        self.assertEqual(error.exception.status_code, 503)
+        self.assertIn("GEMINI_API_KEY", error.exception.detail)
+
+    @patch("app.ai_service.gemini_client")
+    def test_sends_only_youtube_transcription_request_to_gemini(self, gemini_client):
+        youtube_url = "https://www.youtube.com/watch?v=aJJYFotzqB4"
+        gemini_client.interactions.create.return_value = SimpleNamespace(
+            output_text="Transkrypcja filmu."
+        )
+
+        transcript = transcribe_youtube_video(youtube_url)
+
+        self.assertEqual(transcript, "Transkrypcja filmu.")
+        call = gemini_client.interactions.create.call_args.kwargs
+        self.assertEqual(call["model"], GEMINI_VIDEO_MODEL)
+        self.assertEqual(call["input"][1], {"type": "video", "uri": youtube_url})
 
 
 if __name__ == "__main__":

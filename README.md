@@ -43,21 +43,19 @@ curl -X POST http://localhost/transcribe \
 Zamiast MP4 możesz przesłać plik MP3, np. `-F 'file=@nagranie.mp3'`.
 
 W odpowiedzi zwracany jest JSON zawierający `transcript`, liczbę znaków i słów.
-W przypadku linku YouTube aplikacja pobiera audio przez `yt-dlp` i transkrybuje
-je przez Groq Whisper (`GROQ_API_KEY`). Po uzyskaniu tekstu można uruchomić
-osobną analizę transkryptu w Groq.
+Link YouTube jest przekazywany bezpośrednio do Gemini jako źródło wideo.
+Gemini najpierw tworzy transkrypt; pliki MP4/MP3 są nadal transkrybowane przez
+Groq Whisper. Analiza tekstu pozostaje osobnym wywołaniem Groq.
 
-- `GROQ_API_KEY` — wymagany do transkrypcji i analizy,
+- `GEMINI_API_KEY` — wymagany tylko do transkrypcji linków YouTube,
+- `GEMINI_VIDEO_MODEL` — model transkrypcji YouTube; domyślnie `gemini-4-hydrogen`,
+- `GROQ_API_KEY` — wymagany do transkrypcji przesłanych plików i analizy,
 - `AI_MODEL` — model analizy; domyślnie `openai/gpt-oss-120b`,
 - `TRANSCRIPTION_MODEL` — model transkrypcji; domyślnie `whisper-large-v3`,
 - `TRANSCRIPTION_LANGUAGE` — język transkrypcji; domyślnie `pl`.
 
-Transkrypcja wymaga `ffmpeg` i `ffprobe`; długie nagrania są dzielone na
-fragmenty. YouTube może blokować automatyczne pobieranie z adresu IP serwera.
-W takim przypadku można udostępnić aplikacji plik cookies w formacie Netscape
-jako poufny plik w Renderze i ustawić `YOUTUBE_COOKIES_FILE` na jego ścieżkę.
-Cookies są danymi logowania do konta: nie dodawaj ich do repozytorium ani nie
-wysyłaj na czat. Bez cookies można wgrać plik MP4/MP3 bezpośrednio.
+Transkrypcja plików MP4/MP3 wymaga `ffmpeg` i `ffprobe`; długie nagrania są
+dzielone na fragmenty. Link YouTube musi być dostępny dla Gemini.
 
 ## Logowanie SSO z Portfolio Hub
 

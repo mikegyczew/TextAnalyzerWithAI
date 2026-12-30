@@ -5,11 +5,7 @@ WORKDIR /app
 COPY requirements.txt .
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg unzip \
-    && curl --fail --location --silent --show-error https://deno.land/install.sh -o /tmp/deno-install.sh \
-    && DENO_INSTALL=/usr/local sh /tmp/deno-install.sh \
-    && /usr/local/bin/deno --version \
-    && rm /tmp/deno-install.sh \
+    && apt-get install -y --no-install-recommends ca-certificates ffmpeg \
     && rm -rf /var/lib/apt/lists/* \
     && pip install --no-cache-dir -r requirements.txt
 
