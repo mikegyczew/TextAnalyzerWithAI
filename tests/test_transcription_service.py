@@ -65,7 +65,7 @@ class YouTubeUrlValidationTests(unittest.TestCase):
     def test_explains_youtube_bot_check_and_safe_alternative(self, youtube_dl):
         downloader = youtube_dl.return_value.__enter__.return_value
         downloader.extract_info.side_effect = DownloadError(
-            "Sign in to confirm you're not a bot."
+            "Sign in to confirm you’re not a bot."
         )
 
         with tempfile.TemporaryDirectory() as directory:
@@ -77,7 +77,32 @@ class YouTubeUrlValidationTests(unittest.TestCase):
 
         self.assertEqual(error.exception.status_code, 422)
         self.assertIn("YOUTUBE_COOKIES_FILE", error.exception.detail)
-        self.assertIn("wgraj plik MP4/MP3", error.exception.detail)
+        self.assertIn("albo wgraj MP4/MP3", error.exception.detail)
+
+    @patch("app.transcription_service.YoutubeDL")
+    def test_reports_when_youtube_rejects_configured_cookies(self, youtube_dl):
+        with tempfile.TemporaryDirectory() as directory:
+            working_dir = Path(directory)
+            cookie_path = working_dir / "youtube-cookies.txt"
+            cookie_path.write_text("# Netscape HTTP Cookie File\n")
+            downloader = youtube_dl.return_value.__enter__.return_value
+            downloader.extract_info.side_effect = DownloadError(
+                "Sign in to confirm you’re not a bot."
+            )
+
+            with patch(
+                "app.transcription_service.YOUTUBE_COOKIES_FILE",
+                str(cookie_path),
+            ):
+                with self.assertRaises(HTTPException) as error:
+                    _download_youtube_audio(
+                        "https://www.youtube.com/watch?v=aJJYFotzqB4",
+                        working_dir,
+                    )
+
+        self.assertEqual(error.exception.status_code, 422)
+        self.assertIn("mimo przekazania pliku cookies", error.exception.detail)
+        self.assertNotIn("YOUTUBE_COOKIES_FILE", error.exception.detail)
 
     @patch("app.transcription_service.YoutubeDL")
     def test_passes_configured_cookie_file_to_ytdlp(self, youtube_dl):

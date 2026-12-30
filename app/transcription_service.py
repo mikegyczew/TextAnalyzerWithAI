@@ -117,22 +117,31 @@ def _download_youtube_audio(url: str, working_dir: Path) -> Path:
             video_info = downloader.extract_info(url, download=True)
             source_path = Path(downloader.prepare_filename(video_info))
     except DownloadError as error:
-        error_detail = re.sub(r"https?://\S+", "[URL]", str(error))[:500]
+        error_text = str(error)
+        error_detail = re.sub(r"https?://\S+", "[URL]", error_text)[:500]
         logger.warning(
             "Nie udało się pobrać źródła YouTube przez yt-dlp (%s): %s",
             type(error).__name__,
             error_detail,
         )
-        if "Sign in to confirm you're not a bot" in str(error):
+        normalized_error = error_text.replace("’", "'").casefold()
+        if "sign in to confirm you're not a bot" in normalized_error:
+            if YOUTUBE_COOKIES_FILE:
+                detail = (
+                    "YouTube nadal blokuje pobieranie mimo przekazania pliku "
+                    "cookies. Sprawdź, czy eksport jest aktualny i czy konto ma "
+                    "dostęp do filmu; blokada adresu IP Rendera może nadal "
+                    "występować."
+                )
+            else:
+                detail = (
+                    "YouTube blokuje pobieranie z adresu serwera. Nie wykryto "
+                    "skonfigurowanego pliku cookies. Dodaj go w Renderze i ustaw "
+                    "YOUTUBE_COOKIES_FILE albo wgraj MP4/MP3 bezpośrednio."
+                )
             raise HTTPException(
                 status_code=422,
-                detail=(
-                    "YouTube blokuje pobieranie z adresu serwera. Możesz dodać "
-                    "plik cookies YouTube jako poufny plik w Renderze i ustawić "
-                    "YOUTUBE_COOKIES_FILE na jego ścieżkę. Cookies dają dostęp "
-                    "do sesji konta, więc nie wysyłaj ich na czat ani nie dodawaj "
-                    "do repozytorium. Bez cookies wgraj plik MP4/MP3 bezpośrednio."
-                ),
+                detail=detail,
             ) from error
         raise HTTPException(
             status_code=422,
