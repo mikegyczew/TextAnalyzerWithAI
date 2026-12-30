@@ -38,7 +38,7 @@ Zwróć wyłącznie tekst transkrypcji, bez wstępu i komentarzy.
                 {"type": "text", "text": prompt},
                 {"type": "video", "uri": url},
             ],
-            max_output_tokens=65536,
+            generation_config={"max_output_tokens": 65536},
         )
     except (APIError, InteractionsAPIError) as error:
         status_code = (

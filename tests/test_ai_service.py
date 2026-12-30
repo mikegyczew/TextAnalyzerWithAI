@@ -106,7 +106,10 @@ class GeminiYouTubeTranscriptionTests(unittest.TestCase):
         call = gemini_client.interactions.create.call_args.kwargs
         self.assertEqual(call["model"], GEMINI_VIDEO_MODEL)
         self.assertEqual(call["input"][1], {"type": "video", "uri": youtube_url})
-        self.assertEqual(call["max_output_tokens"], 65536)
+        self.assertEqual(
+            call["generation_config"],
+            {"max_output_tokens": 65536},
+        )
 
     @patch("app.ai_service.gemini_client")
     def test_maps_interactions_model_not_found_to_actionable_error(self, gemini_client):
