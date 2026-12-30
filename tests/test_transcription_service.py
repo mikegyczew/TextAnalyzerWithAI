@@ -12,7 +12,6 @@ from fastapi.testclient import TestClient
 
 
 os.environ["GROQ_API_KEY"] = "test-key"
-os.environ["GEMINI_API_KEY"] = "test-gemini-key"
 os.environ["AUTH_USERNAME"] = "TestUser"
 os.environ["AUTH_PASSWORD"] = "test-only-account-password"
 os.environ["AUTH_SECRET"] = "test-only-session-signing-key-not-a-real-secret"
@@ -20,6 +19,7 @@ os.environ["AUTH_SECRET"] = "test-only-session-signing-key-not-a-real-secret"
 from app.auth import COOKIE_NAME, create_session
 from app.main import app
 from app.transcription_service import (
+    AudioChunk,
     _get_audio_duration,
     _youtube_video_id,
     is_youtube_url,
@@ -59,17 +59,38 @@ class YouTubeUrlValidationTests(unittest.TestCase):
         self.assertFalse(is_youtube_url("https://youtube.com:invalid/watch?v=abc"))
         self.assertFalse(is_youtube_url("file:///etc/passwd"))
 
-    @patch(
-        "app.transcription_service.transcribe_youtube_video",
-        return_value="Transkrypt z Gemini.",
-    )
-    def test_transcribes_youtube_by_passing_url_to_gemini(self, transcribe_gemini):
+    @patch("app.transcription_service.client.audio.transcriptions.create")
+    @patch("app.transcription_service._extract_audio_chunks")
+    @patch("app.transcription_service.YoutubeDL")
+    def test_downloads_youtube_audio_and_transcribes_it_with_groq(
+        self,
+        youtube_dl,
+        extract_audio_chunks,
+        transcribe,
+    ):
         youtube_url = "https://www.youtube.com/watch?v=aJJYFotzqB4"
+        transcribe.return_value = SimpleNamespace(text="Transkrypt z Groqa.")
 
-        result = transcribe_media_file(None, Path("/tmp"), youtube_url)
+        with tempfile.TemporaryDirectory() as directory:
+            working_dir = Path(directory)
+            source_path = working_dir / "youtube.m4a"
+            source_path.write_bytes(b"video audio")
+            audio_path = working_dir / "audio-000.wav"
+            audio_path.write_bytes(b"audio")
+            downloader = youtube_dl.return_value.__enter__.return_value
+            downloader.extract_info.return_value = {"id": "aJJYFotzqB4"}
+            downloader.prepare_filename.return_value = str(source_path)
+            extract_audio_chunks.return_value = [
+                AudioChunk(audio_path, start=0, duration=1),
+            ]
 
-        self.assertEqual(result, "Transkrypt z Gemini.")
-        transcribe_gemini.assert_called_once_with(youtube_url)
+            result = transcribe_media_file(None, working_dir, youtube_url)
+
+        self.assertEqual(result, "Transkrypt z Groqa.")
+        downloader.extract_info.assert_called_once_with(youtube_url, download=True)
+        extract_audio_chunks.assert_called_once_with(source_path, working_dir)
+        transcribe.assert_called_once()
+        self.assertEqual(transcribe.call_args.kwargs["model"], "whisper-large-v3")
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is required")
     def test_extracts_audio_and_transcribes_segments(self):

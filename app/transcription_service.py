@@ -9,8 +9,9 @@ from urllib.parse import parse_qs, urlsplit
 
 from fastapi import HTTPException
 from groq import APIConnectionError, APIStatusError, Groq
+from yt_dlp import YoutubeDL
+from yt_dlp.utils import DownloadError
 
-from .ai_service import transcribe_youtube_video
 from .config import GROQ_API_KEY, TRANSCRIPTION_LANGUAGE, TRANSCRIPTION_MODEL
 
 
@@ -84,9 +85,46 @@ def _youtube_video_id(url: str) -> str:
     return video_id
 
 
-def _download_youtube_transcript(url: str) -> str:
+def _download_youtube_audio(url: str, working_dir: Path) -> Path:
     _youtube_video_id(url)
-    return transcribe_youtube_video(url)
+    options = {
+        "format": "bestaudio[ext=m4a]/bestaudio/best",
+        "outtmpl": str(working_dir / "youtube.%(ext)s"),
+        "noplaylist": True,
+        "max_filesize": MAX_SOURCE_SIZE,
+        "js_runtimes": {"deno": {}, "node": {}},
+        "quiet": True,
+        "no_warnings": True,
+        "ignoreconfig": True,
+        "socket_timeout": 15,
+    }
+    try:
+        with YoutubeDL(options) as downloader:
+            video_info = downloader.extract_info(url, download=True)
+            source_path = Path(downloader.prepare_filename(video_info))
+    except DownloadError as error:
+        error_detail = re.sub(r"https?://\S+", "[URL]", str(error))[:500]
+        logger.warning(
+            "Nie udało się pobrać źródła YouTube przez yt-dlp (%s): %s",
+            type(error).__name__,
+            error_detail,
+        )
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Nie udało się pobrać filmu z YouTube. "
+                f"Szczegóły: {error_detail}"
+            ),
+        ) from error
+
+    if not source_path.is_file():
+        raise HTTPException(
+            status_code=422,
+            detail="Nie udało się pobrać filmu z YouTube.",
+        )
+    if source_path.stat().st_size > MAX_SOURCE_SIZE:
+        raise HTTPException(status_code=413, detail="Film przekracza limit 500 MB.")
+    return source_path
 
 
 def _get_audio_duration(source_path: Path) -> float:
@@ -266,7 +304,12 @@ def transcribe_media_file(
     youtube_url: str | None = None,
 ) -> str:
     if youtube_url is not None:
-        return _download_youtube_transcript(youtube_url)
+        if client is None:
+            raise HTTPException(
+                status_code=503,
+                detail="Transkrypcja audio wymaga konfiguracji GROQ_API_KEY.",
+            )
+        source_path = _download_youtube_audio(youtube_url, working_dir)
     if source_path is None:
         raise ValueError("A media file or YouTube URL is required.")
     if client is None:

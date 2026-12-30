@@ -43,20 +43,19 @@ curl -X POST http://localhost/transcribe \
 Zamiast MP4 możesz przesłać plik MP3, np. `-F 'file=@nagranie.mp3'`.
 
 W odpowiedzi zwracany jest JSON zawierający `transcript`, liczbę znaków i słów.
-Link YouTube jest przekazywany bezpośrednio do Gemini jako publiczne źródło
-wideo. Gemini najpierw zwraca tekst transkrypcji; dopiero po jej otrzymaniu
-można uruchomić osobną analizę transkryptu. Dzięki temu Render nie pobiera
-samodzielnie filmu ani napisów z YouTube. Funkcja wymaga publicznie dostępnego
-filmu oraz `GEMINI_API_KEY`.
+W przypadku linku YouTube aplikacja pobiera audio przez `yt-dlp` i transkrybuje
+je przez Groq Whisper (`GROQ_API_KEY`). Po uzyskaniu tekstu można uruchomić
+osobną analizę transkryptu w Gemini.
 
-- `GEMINI_API_KEY` — wymagany do analizy,
+- `GROQ_API_KEY` — wymagany do transkrypcji plików i filmów YouTube,
+- `GEMINI_API_KEY` — wymagany do analizy transkryptu,
 - `GEMINI_MODEL` — model analizy; domyślnie `gemini-3.6-flash`,
-- `GEMINI_VIDEO_MODEL` — model transkrypcji wideo; domyślnie `gemini-helium`.
+- `TRANSCRIPTION_MODEL` — model transkrypcji; domyślnie `whisper-large-v3`,
+- `TRANSCRIPTION_LANGUAGE` — język transkrypcji; domyślnie `pl`.
 
-Gemini obsługuje podawanie adresu YouTube jako wejścia wideo w trybie preview;
-treść odpowiedzi transkrypcji może nie być idealnym zapisem słowo w słowo.
-Przesłane pliki MP4/MP3 nadal korzystają z Groq Whisper (`GROQ_API_KEY`) i
-wymagają `ffmpeg` oraz `ffprobe`; długie pliki są dzielone na fragmenty.
+Transkrypcja wymaga `ffmpeg` i `ffprobe`; długie nagrania są dzielone na
+fragmenty. Pobieranie filmu może nie zadziałać, jeśli YouTube zablokuje adres IP
+serwera.
 
 ## Logowanie SSO z Portfolio Hub
 
