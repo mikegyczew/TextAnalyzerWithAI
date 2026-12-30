@@ -53,8 +53,11 @@ osobną analizę transkryptu w Groq.
 - `TRANSCRIPTION_LANGUAGE` — język transkrypcji; domyślnie `pl`.
 
 Transkrypcja wymaga `ffmpeg` i `ffprobe`; długie nagrania są dzielone na
-fragmenty. Pobieranie filmu może nie zadziałać, jeśli YouTube zablokuje adres IP
-serwera.
+fragmenty. YouTube może blokować automatyczne pobieranie z adresu IP serwera.
+W takim przypadku można udostępnić aplikacji plik cookies w formacie Netscape
+jako poufny plik w Renderze i ustawić `YOUTUBE_COOKIES_FILE` na jego ścieżkę.
+Cookies są danymi logowania do konta: nie dodawaj ich do repozytorium ani nie
+wysyłaj na czat. Bez cookies można wgrać plik MP4/MP3 bezpośrednio.
 
 ## Logowanie SSO z Portfolio Hub
 

@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from yt_dlp.utils import DownloadError
 
 
 os.environ["GROQ_API_KEY"] = "test-key"
@@ -20,6 +21,7 @@ from app.auth import COOKIE_NAME, create_session
 from app.main import app
 from app.transcription_service import (
     AudioChunk,
+    _download_youtube_audio,
     _get_audio_duration,
     _youtube_video_id,
     is_youtube_url,
@@ -58,6 +60,50 @@ class YouTubeUrlValidationTests(unittest.TestCase):
         self.assertFalse(is_youtube_url("https://youtube.com:8080/watch?v=abc"))
         self.assertFalse(is_youtube_url("https://youtube.com:invalid/watch?v=abc"))
         self.assertFalse(is_youtube_url("file:///etc/passwd"))
+
+    @patch("app.transcription_service.YoutubeDL")
+    def test_explains_youtube_bot_check_and_safe_alternative(self, youtube_dl):
+        downloader = youtube_dl.return_value.__enter__.return_value
+        downloader.extract_info.side_effect = DownloadError(
+            "Sign in to confirm you're not a bot."
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(HTTPException) as error:
+                _download_youtube_audio(
+                    "https://www.youtube.com/watch?v=aJJYFotzqB4",
+                    Path(directory),
+                )
+
+        self.assertEqual(error.exception.status_code, 422)
+        self.assertIn("YOUTUBE_COOKIES_FILE", error.exception.detail)
+        self.assertIn("wgraj plik MP4/MP3", error.exception.detail)
+
+    @patch("app.transcription_service.YoutubeDL")
+    def test_passes_configured_cookie_file_to_ytdlp(self, youtube_dl):
+        with tempfile.TemporaryDirectory() as directory:
+            working_dir = Path(directory)
+            cookie_path = working_dir / "youtube-cookies.txt"
+            cookie_path.write_text("# Netscape HTTP Cookie File\n")
+            source_path = working_dir / "youtube.m4a"
+            source_path.write_bytes(b"audio")
+            downloader = youtube_dl.return_value.__enter__.return_value
+            downloader.extract_info.return_value = {"id": "aJJYFotzqB4"}
+            downloader.prepare_filename.return_value = str(source_path)
+
+            with patch(
+                "app.transcription_service.YOUTUBE_COOKIES_FILE",
+                str(cookie_path),
+            ):
+                _download_youtube_audio(
+                    "https://www.youtube.com/watch?v=aJJYFotzqB4",
+                    working_dir,
+                )
+
+        self.assertEqual(
+            youtube_dl.call_args.args[0]["cookiefile"],
+            str(cookie_path),
+        )
 
     @patch("app.transcription_service.client.audio.transcriptions.create")
     @patch("app.transcription_service._extract_audio_chunks")

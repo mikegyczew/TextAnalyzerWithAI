@@ -12,7 +12,12 @@ from groq import APIConnectionError, APIStatusError, Groq
 from yt_dlp import YoutubeDL
 from yt_dlp.utils import DownloadError
 
-from .config import GROQ_API_KEY, TRANSCRIPTION_LANGUAGE, TRANSCRIPTION_MODEL
+from .config import (
+    GROQ_API_KEY,
+    TRANSCRIPTION_LANGUAGE,
+    TRANSCRIPTION_MODEL,
+    YOUTUBE_COOKIES_FILE,
+)
 
 
 logger = logging.getLogger("textanalyzerwithai.transcription")
@@ -98,6 +103,15 @@ def _download_youtube_audio(url: str, working_dir: Path) -> Path:
         "ignoreconfig": True,
         "socket_timeout": 15,
     }
+    if YOUTUBE_COOKIES_FILE:
+        cookie_path = Path(YOUTUBE_COOKIES_FILE)
+        if not cookie_path.is_file():
+            raise HTTPException(
+                status_code=503,
+                detail="Skonfigurowany plik cookies YouTube nie jest dostępny na serwerze.",
+            )
+        options["cookiefile"] = str(cookie_path)
+
     try:
         with YoutubeDL(options) as downloader:
             video_info = downloader.extract_info(url, download=True)
@@ -109,6 +123,17 @@ def _download_youtube_audio(url: str, working_dir: Path) -> Path:
             type(error).__name__,
             error_detail,
         )
+        if "Sign in to confirm you're not a bot" in str(error):
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "YouTube blokuje pobieranie z adresu serwera. Możesz dodać "
+                    "plik cookies YouTube jako poufny plik w Renderze i ustawić "
+                    "YOUTUBE_COOKIES_FILE na jego ścieżkę. Cookies dają dostęp "
+                    "do sesji konta, więc nie wysyłaj ich na czat ani nie dodawaj "
+                    "do repozytorium. Bez cookies wgraj plik MP4/MP3 bezpośrednio."
+                ),
+            ) from error
         raise HTTPException(
             status_code=422,
             detail=(
