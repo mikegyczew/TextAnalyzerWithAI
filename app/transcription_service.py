@@ -3,13 +3,14 @@ import logging
 import math
 import re
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 from fastapi import HTTPException
+import requests
 from groq import APIConnectionError, APIStatusError, Groq
-from requests import RequestException
 from yt_dlp import YoutubeDL
 from yt_dlp.utils import DownloadError
 from youtube_transcript_api import (
@@ -25,6 +26,7 @@ from youtube_transcript_api.proxies import GenericProxyConfig
 
 from .config import (
     GROQ_API_KEY,
+    SUPADATA_API_KEY,
     TRANSCRIPTION_LANGUAGE,
     TRANSCRIPTION_MODEL,
     YOUTUBE_PROXY_URL,
@@ -101,8 +103,127 @@ def _youtube_video_id(url: str) -> str:
     return video_id
 
 
+def _supadata_request(path: str, params: dict[str, str] | None = None) -> dict:
+    try:
+        response = requests.get(
+            f"https://api.supadata.ai/v1/{path.lstrip('/')}",
+            headers={"x-api-key": SUPADATA_API_KEY or ""},
+            params=params,
+            timeout=30,
+        )
+    except requests.RequestException as error:
+        logger.warning(
+            "Błąd połączenia z Supadata (%s)",
+            type(error).__name__,
+        )
+        raise HTTPException(
+            status_code=502,
+            detail="Nie udało się połączyć z usługą pobierania napisów.",
+        ) from error
+
+    try:
+        data = response.json()
+    except ValueError as error:
+        logger.warning(
+            "Supadata zwróciła nieprawidłową odpowiedź JSON (HTTP %d)",
+            response.status_code,
+        )
+        raise HTTPException(
+            status_code=502,
+            detail="Usługa pobierania napisów zwróciła nieprawidłową odpowiedź.",
+        ) from error
+
+    if response.status_code not in {200, 202}:
+        error_code = data.get("error") if isinstance(data, dict) else None
+        logger.warning(
+            "Supadata nie pobrała napisów: HTTP %d, błąd=%s",
+            response.status_code,
+            error_code or "unknown",
+        )
+        if response.status_code == 206:
+            detail = "Film nie ma dostępnych napisów w YouTube."
+        elif response.status_code in {401, 403}:
+            detail = "Supadata odrzuciła klucz API. Sprawdź SUPADATA_API_KEY."
+        else:
+            detail = (
+                "Supadata nie pobrała napisów "
+                f"(HTTP {response.status_code}, {error_code or 'unknown'})."
+            )
+        raise HTTPException(status_code=422, detail=detail)
+    if not isinstance(data, dict):
+        raise HTTPException(
+            status_code=502,
+            detail="Usługa pobierania napisów zwróciła nieprawidłową odpowiedź.",
+        )
+    return data
+
+
+def _download_supadata_transcript(url: str) -> str:
+    result = _supadata_request(
+        "transcript",
+        params={
+            "url": url,
+            "lang": TRANSCRIPTION_LANGUAGE,
+            "text": "true",
+            "mode": "native",
+        },
+    )
+
+    if "jobId" in result:
+        job_id = result["jobId"]
+        if not isinstance(job_id, str) or not re.fullmatch(
+            r"[A-Za-z0-9-]{1,128}",
+            job_id,
+        ):
+            raise HTTPException(
+                status_code=502,
+                detail="Usługa pobierania napisów zwróciła nieprawidłowy identyfikator zadania.",
+            )
+
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            time.sleep(1)
+            result = _supadata_request(f"transcript/{quote(job_id, safe='')}")
+            job_status = result.get("status")
+            if job_status == "completed":
+                break
+            if job_status == "failed":
+                logger.warning("Supadata nie ukończyła transkrypcji filmu")
+                raise HTTPException(
+                    status_code=422,
+                    detail="Supadata nie zdołała pobrać napisów do filmu.",
+                )
+            if job_status not in {"queued", "active"}:
+                raise HTTPException(
+                    status_code=502,
+                    detail="Supadata zwróciła nieznany stan pobierania napisów.",
+                )
+        else:
+            raise HTTPException(
+                status_code=504,
+                detail="Przekroczono czas oczekiwania na napisy z YouTube.",
+            )
+
+    transcript = result.get("content")
+    if not isinstance(transcript, str) or not transcript.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="Supadata nie zwróciła tekstu napisów dla tego filmu.",
+        )
+
+    logger.info(
+        "Pobrano napisy przez Supadata: język=%s, znaków=%d",
+        result.get("lang", "unknown"),
+        len(transcript),
+    )
+    return transcript.strip()
+
+
 def _download_youtube_transcript(url: str) -> str:
     video_id = _youtube_video_id(url)
+    if SUPADATA_API_KEY:
+        return _download_supadata_transcript(url)
+
     proxy_config = (
         GenericProxyConfig(
             http_url=YOUTUBE_PROXY_URL,
@@ -152,7 +273,7 @@ def _download_youtube_transcript(url: str) -> str:
                 f"({error_type}). Sprawdź dostępność filmu i spróbuj ponownie."
             )
         raise HTTPException(status_code=422, detail=detail) from error
-    except RequestException as error:
+    except requests.RequestException as error:
         logger.warning(
             "Błąd połączenia podczas pobierania napisów z YouTube (%s)",
             type(error).__name__,

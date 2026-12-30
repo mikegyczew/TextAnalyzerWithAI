@@ -51,10 +51,15 @@ transkrybować je przez Groq Whisper. Przesłane pliki MP4/MP3 również wymagaj
 aby ograniczyć utratę słów na granicach.
 
 YouTube może blokować adresy IP serwerów chmurowych, w tym Rendera. W takim
-przypadku endpoint zwraca czytelny błąd zamiast próbować pobierać całe audio.
-Można ustawić opcjonalne `YOUTUBE_PROXY_URL` (adres HTTP/HTTPS proxy) w
-zmiennych środowiskowych Rendera. Aplikacja użyje go zarówno do pobrania
-napisów, jak i audio.
+przypadku można skonfigurować `SUPADATA_API_KEY` w zmiennych środowiskowych
+Rendera. Aplikacja pobiera wtedy istniejące napisy przez Supadata (`mode=native`),
+bez zlecania tej usłudze generowania transkrypcji. Plan Free Supadata obejmuje
+100 zapytań miesięcznie; wymagany klucz można uzyskać po założeniu konta.
+
+Bez `SUPADATA_API_KEY` aplikacja próbuje pobrać napisy bezpośrednio z YouTube.
+Jeśli IP serwera jest blokowane, błąd może wymagać proxy skonfigurowanego przez
+`YOUTUBE_PROXY_URL`. Zmienna ta jest używana również przy zapasowym pobieraniu
+audio.
 
 Analiza dokumentów i wstawionego transkryptu korzysta z Gemini:
 

@@ -8,6 +8,7 @@ load_dotenv()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+SUPADATA_API_KEY = os.getenv("SUPADATA_API_KEY", "").strip() or None
 YOUTUBE_PROXY_URL = os.getenv("YOUTUBE_PROXY_URL", "").strip() or None
 TRANSCRIPTION_MODEL = os.getenv(
     "TRANSCRIPTION_MODEL",

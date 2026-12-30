@@ -90,6 +90,56 @@ class YouTubeUrlValidationTests(unittest.TestCase):
             proxy_config=proxy_config.return_value
         )
 
+    @patch("app.transcription_service.SUPADATA_API_KEY", "test-supadata-key")
+    @patch("app.transcription_service.requests.get")
+    @patch("app.transcription_service.YouTubeTranscriptApi")
+    def test_prefers_supadata_native_transcript_when_configured(
+        self,
+        youtube_transcript_api,
+        get,
+    ):
+        get.return_value.status_code = 200
+        get.return_value.json.return_value = {
+            "content": "Napisy z Supadata.",
+            "lang": "pl",
+            "availableLangs": ["pl"],
+        }
+
+        result = transcribe_media_file(
+            None,
+            Path("/tmp"),
+            "https://www.youtube.com/watch?v=aJJYFotzqB4",
+        )
+
+        self.assertEqual(result, "Napisy z Supadata.")
+        get.assert_called_once()
+        self.assertEqual(
+            get.call_args.kwargs["params"],
+            {
+                "url": "https://www.youtube.com/watch?v=aJJYFotzqB4",
+                "lang": "pl",
+                "text": "true",
+                "mode": "native",
+            },
+        )
+        youtube_transcript_api.assert_not_called()
+
+    @patch("app.transcription_service.SUPADATA_API_KEY", "test-supadata-key")
+    @patch("app.transcription_service.requests.get")
+    def test_reports_supadata_authentication_errors(self, get):
+        get.return_value.status_code = 401
+        get.return_value.json.return_value = {"error": "unauthorized"}
+
+        with self.assertRaises(HTTPException) as error:
+            transcribe_media_file(
+                None,
+                Path("/tmp"),
+                "https://www.youtube.com/watch?v=aJJYFotzqB4",
+            )
+
+        self.assertEqual(error.exception.status_code, 422)
+        self.assertIn("SUPADATA_API_KEY", error.exception.detail)
+
     @patch("app.transcription_service._download_youtube_audio")
     @patch("app.transcription_service.YouTubeTranscriptApi")
     def test_exposes_http_reason_without_leaking_request_url(
