@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
-from .ai_service import ask_gemini
+from .ai_service import ask_groq
 from .auth import (
     COOKIE_NAME,
     is_configured_account,
@@ -157,7 +157,7 @@ async def analyze(
 
     chunks = split_into_chunks(document_text)
     context = build_context(questions_list, chunks)
-    result = ask_gemini(questions_list, context)
+    result = ask_groq(questions_list, context)
     duration = time.perf_counter() - started_at
     logger.info(
         "Zakończono analizę pliku %s: pytań=%d, chunków=%d, czas=%.2fs",

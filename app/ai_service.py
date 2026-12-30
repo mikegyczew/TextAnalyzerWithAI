@@ -2,22 +2,21 @@ import json
 import logging
 
 from fastapi import HTTPException
-from google import genai
-from google.genai.errors import APIError
+from groq import APIConnectionError, APIStatusError, Groq
 
-from .config import GEMINI_API_KEY, GEMINI_MODEL
+from .config import AI_MODEL, GROQ_API_KEY
 
 
 logger = logging.getLogger("textanalyzerwithai.ai")
-client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
+client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
 
 
-def ask_gemini(questions: list[str], context: str) -> dict:
-    gemini_client = client
-    if gemini_client is None:
+def ask_groq(questions: list[str], context: str) -> dict:
+    groq_client = client
+    if groq_client is None:
         raise HTTPException(
             status_code=503,
-            detail="Analiza Gemini jest niedostępna. Skonfiguruj GEMINI_API_KEY.",
+            detail="Analiza AI jest niedostępna. Skonfiguruj GROQ_API_KEY.",
         )
 
     questions_text = "\n".join(
@@ -63,17 +62,29 @@ Zachowaj dokładną kolejność pytań.
 
     logger.info(
         "Wysyłanie zapytania do modelu %s dla %d pytań",
-        GEMINI_MODEL,
+        AI_MODEL,
         len(questions),
     )
     try:
-        response = gemini_client.interactions.create(
-            model=GEMINI_MODEL,
-            input=prompt,
+        response = groq_client.chat.completions.create(
+            model=AI_MODEL,
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "Jesteś dokładnym analizatorem dokumentów przetargowych. "
+                        "Nie wolno Ci wymyślać danych."
+                    ),
+                },
+                {"role": "user", "content": prompt},
+            ],
+            temperature=0,
+            max_tokens=2000,
+            response_format={"type": "json_object"},
         )
-    except APIError as error:
-        logger.exception("Usługa Gemini nie mogła wykonać analizy")
-        if error.code == 413:
+    except (APIConnectionError, APIStatusError) as error:
+        logger.exception("Usługa Groq nie mogła wykonać analizy")
+        if isinstance(error, APIStatusError) and error.status_code == 413:
             raise HTTPException(
                 status_code=413,
                 detail="Dokument lub liczba pytań jest za duża dla wybranego modelu.",
@@ -83,21 +94,26 @@ Zachowaj dokładną kolejność pytań.
             detail="Usługa AI chwilowo nie mogła przetworzyć analizy.",
         ) from error
 
-    response_text = response.output_text
+    choices = response.choices
+    response_text = (
+        choices[0].message.content
+        if choices and choices[0].message
+        else None
+    )
     if not isinstance(response_text, str) or not response_text.strip():
-        logger.error("Gemini nie zwróciło tekstowej odpowiedzi")
+        logger.error("Groq nie zwróciło tekstowej odpowiedzi")
         raise HTTPException(
             status_code=502,
-            detail="Gemini nie zwróciło odpowiedzi do analizy.",
+            detail="Groq nie zwróciło odpowiedzi do analizy.",
         )
 
     try:
         result = json.loads(response_text)
     except json.JSONDecodeError as error:
-        logger.exception("Gemini zwróciło niepoprawny JSON")
+        logger.exception("Groq zwróciło niepoprawny JSON")
         raise HTTPException(
             status_code=502,
-            detail="Gemini zwróciło niepoprawny JSON.",
+            detail="Groq zwróciło niepoprawny JSON.",
         ) from error
 
     answers = result.get("answers") if isinstance(result, dict) else None
@@ -107,9 +123,9 @@ Zachowaj dokładną kolejność pytań.
         or not isinstance(answer.get("answer"), str)
         for answer in answers
     ):
-        logger.error("Gemini zwróciło odpowiedź w nieprawidłowym formacie")
+        logger.error("Groq zwróciło odpowiedź w nieprawidłowym formacie")
         raise HTTPException(
             status_code=502,
-            detail="Gemini zwróciło odpowiedź w nieprawidłowym formacie.",
+            detail="Groq zwróciło odpowiedź w nieprawidłowym formacie.",
         )
     return result

@@ -45,11 +45,10 @@ Zamiast MP4 możesz przesłać plik MP3, np. `-F 'file=@nagranie.mp3'`.
 W odpowiedzi zwracany jest JSON zawierający `transcript`, liczbę znaków i słów.
 W przypadku linku YouTube aplikacja pobiera audio przez `yt-dlp` i transkrybuje
 je przez Groq Whisper (`GROQ_API_KEY`). Po uzyskaniu tekstu można uruchomić
-osobną analizę transkryptu w Gemini.
+osobną analizę transkryptu w Groq.
 
-- `GROQ_API_KEY` — wymagany do transkrypcji plików i filmów YouTube,
-- `GEMINI_API_KEY` — wymagany do analizy transkryptu,
-- `GEMINI_MODEL` — model analizy; domyślnie `gemini-3.6-flash`,
+- `GROQ_API_KEY` — wymagany do transkrypcji i analizy,
+- `AI_MODEL` — model analizy; domyślnie `openai/gpt-oss-120b`,
 - `TRANSCRIPTION_MODEL` — model transkrypcji; domyślnie `whisper-large-v3`,
 - `TRANSCRIPTION_LANGUAGE` — język transkrypcji; domyślnie `pl`.
 

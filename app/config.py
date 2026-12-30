@@ -5,9 +5,8 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+AI_MODEL = os.getenv("AI_MODEL", "openai/gpt-oss-120b")
 TRANSCRIPTION_MODEL = os.getenv(
     "TRANSCRIPTION_MODEL",
     "whisper-large-v3",

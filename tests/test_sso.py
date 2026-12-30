@@ -7,7 +7,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 os.environ["GROQ_API_KEY"] = "test-groq-key"
-os.environ["GEMINI_API_KEY"] = "test-gemini-key"
 os.environ["AUTH_USERNAME"] = "TestUser"
 os.environ["AUTH_PASSWORD"] = "test-only-account-password"
 os.environ["AUTH_SECRET"] = "test-only-session-signing-key-not-a-real-secret"
