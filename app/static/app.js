@@ -5,6 +5,21 @@ document.addEventListener("DOMContentLoaded", () => {
 
 let loadingTimer = null;
 
+async function readJsonResponse(response) {
+    const responseText = await response.text();
+    try {
+        return JSON.parse(responseText);
+    } catch (error) {
+        if (!(error instanceof SyntaxError)) {
+            throw error;
+        }
+        const contentType = response.headers.get("content-type") || "nieznany typ";
+        throw new Error(
+            `Serwer zwrócił nieprawidłową odpowiedź (HTTP ${response.status}, ${contentType}). Sprawdź logi Rendera.`
+        );
+    }
+}
+
 function showLoadingView(title, message) {
     const loadingView = document.getElementById("loadingView");
     document.getElementById("loadingTitle").innerText = title;
@@ -48,7 +63,7 @@ function stopLoadingSequence() {
 
 async function checkAuthentication() {
     const response = await fetch("/auth/status");
-    const data = await response.json();
+    const data = await readJsonResponse(response);
     setAuthenticatedState(data.authenticated);
 }
 
@@ -70,7 +85,7 @@ async function login(event) {
             })
         });
 
-        const data = await response.json();
+        const data = await readJsonResponse(response);
         if (!response.ok) {
             loginError.innerText = data.detail || "Logowanie nie powiodło się.";
             return;
@@ -78,7 +93,7 @@ async function login(event) {
 
         window.location.reload();
     } catch (error) {
-        loginError.innerText = "Nie udało się połączyć z serwerem.";
+        loginError.innerText = error.message || "Nie udało się połączyć z serwerem.";
         console.error(error);
     } finally {
         loginButton.disabled = false;
@@ -187,7 +202,7 @@ async function analyzeDocument() {
             body: formData
         });
 
-        const data = await response.json();
+        const data = await readJsonResponse(response);
         if (!response.ok) {
             throw new Error(data.detail || "Analiza nie powiodła się.");
         }
@@ -235,7 +250,7 @@ async function requestTranscript(formData) {
         method: "POST",
         body: formData
     });
-    const data = await response.json();
+    const data = await readJsonResponse(response);
     if (!response.ok) {
         throw new Error(data.detail || "Transkrypcja nie powiodła się.");
     }
