@@ -3,6 +3,7 @@ import logging
 
 from fastapi import HTTPException
 from google import genai
+from google.genai._gaos.lib.compat_errors import APIError as InteractionsAPIError
 from google.genai.errors import APIError
 from groq import APIConnectionError, APIStatusError, Groq
 
@@ -39,11 +40,26 @@ Zwróć wyłącznie tekst transkrypcji, bez wstępu i komentarzy.
             ],
             max_output_tokens=65536,
         )
-    except APIError as error:
-        logger.exception("Gemini nie mogło utworzyć transkrypcji YouTube")
+    except (APIError, InteractionsAPIError) as error:
+        status_code = (
+            error.status_code
+            if isinstance(error, InteractionsAPIError)
+            else error.code
+        )
+        logger.exception(
+            "Gemini nie mogło utworzyć transkrypcji YouTube (model=%s, status=%s)",
+            GEMINI_VIDEO_MODEL,
+            status_code,
+        )
+        detail = (
+            "Gemini nie rozpoznaje skonfigurowanego modelu. "
+            "Sprawdź GEMINI_VIDEO_MODEL w Renderze."
+            if status_code == 404
+            else "Gemini nie mogło odczytać tego filmu z podanego linku."
+        )
         raise HTTPException(
             status_code=502,
-            detail="Gemini nie mogło odczytać tego filmu z podanego linku.",
+            detail=detail,
         ) from error
 
     transcript = response.output_text

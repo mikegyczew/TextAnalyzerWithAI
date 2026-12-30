@@ -12,6 +12,8 @@ os.environ["AUTH_SECRET"] = "test-only-session-signing-key-not-a-real-secret"
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+import httpx
+from google.genai._gaos.lib.compat_errors import APIError as InteractionsAPIError
 
 from app.ai_service import ask_groq, transcribe_youtube_video
 from app.auth import COOKIE_NAME, create_session
@@ -105,6 +107,25 @@ class GeminiYouTubeTranscriptionTests(unittest.TestCase):
         self.assertEqual(call["model"], GEMINI_VIDEO_MODEL)
         self.assertEqual(call["input"][1], {"type": "video", "uri": youtube_url})
         self.assertEqual(call["max_output_tokens"], 65536)
+
+    @patch("app.ai_service.gemini_client")
+    def test_maps_interactions_model_not_found_to_actionable_error(self, gemini_client):
+        error = InteractionsAPIError(
+            "Model was not found",
+            httpx.Request(
+                "POST",
+                "https://generativelanguage.googleapis.com/v1beta/interactions",
+            ),
+            body={"message": "Model was not found"},
+        )
+        error.status_code = 404
+        gemini_client.interactions.create.side_effect = error
+
+        with self.assertRaises(HTTPException) as raised:
+            transcribe_youtube_video("https://www.youtube.com/watch?v=aJJYFotzqB4")
+
+        self.assertEqual(raised.exception.status_code, 502)
+        self.assertIn("GEMINI_VIDEO_MODEL", raised.exception.detail)
 
 
 if __name__ == "__main__":
